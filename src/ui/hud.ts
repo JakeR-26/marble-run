@@ -1,12 +1,13 @@
 import type { SimEvent, Track } from '../types.ts';
-import { IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RIGHT, MAX_PLAYERS, STATUS } from '../types.ts';
+import { IN_HOP, MAX_PLAYERS, STATUS } from '../types.ts';
 import type { Callout, Drama } from '../game/drama.ts';
 import { F, STRIDE, TUNE } from '../sim/world.ts';
 import { isActive } from '../game/session.ts';
 import type { World } from '../sim/world.ts';
 import type { Ctx } from './ctx.ts';
-import { clock, h, ordinal, svg } from './dom.ts';
+import { clock, h, ordinal, text } from './dom.ts';
 import { EMOTES, emoteFace, emoteTile } from './emotes.ts';
+import { joystick } from './joystick.ts';
 import { cleanName } from './store.ts';
 import type { FlashKind, HudData } from './types.ts';
 
@@ -40,15 +41,13 @@ const CSS = `
 `;
 const HOLD: Record<string, number> = { finish: 4500, stretch: 1900, photo: 2200 }, RANK: Record<string, number> = { finish: 9, stretch: 5, knock: 4, shortcut: 4, lead: 3, comeback: 3, fall: 3, air: 1 };
 
-const arrow = (d: string) => svg(`<svg viewBox="0 0 40 40" aria-hidden="true"><path d="${d}" fill="currentColor"/></svg>`);
-
 /** Race overlay. frame() runs every animation frame: it compares numbers and only touches the DOM on a change; nothing in it reads layout. */
 export function hud(ctx: Ctx, emote: (n: number) => void) {
   const pos = document.createTextNode('-'), suf = document.createTextNode(''), of = document.createTextNode(''), time = document.createTextNode('0:00.0'), round = document.createTextNode(''), fps = document.createTextNode('');
   const plate = h('div.plate', null, h('b', null, pos), h('sup', null, suf), h('small', null, of)), clockEl = h('div.clock', null, h('b', null, time), h('small', null, round)), fpsEl = h('div.fps', { hidden: true }, fps);
   const dots = Array.from({ length: MAX_PLAYERS }, () => h('i')), lane = h('div.lane', null, ...dots), strip = h('div.strip', { attr: { 'aria-hidden': 'true' } }, lane, h('div.flag'));
   const big = h('div.count3', { hidden: true }), msg = h('div.flash', { hidden: true, attr: { role: 'status' } }), watch = h('div.watch', { hidden: true }), warnEl = h('div.warn', { hidden: true, attr: { role: 'alert' } });
-  const bar = h('i'), key = h('kbd', null, ctx.touch ? 'Go' : 'W'), boost = h('div.boost', { hidden: true }, h('div', null, h('span', null, 'Hold '), key, h('span', null, ' to get going')), h('div.fuel', null, bar));
+  const bar = h('i'), how = h('span'), key = h('kbd', null, 'W'), boost = h('div.boost', { hidden: true }, h('div', null, how, key, h('span', null, ' to get going')), h('div.fuel', null, bar));
   const gapRow = (cls: string) => { const name = document.createTextNode(''), sec = document.createTextNode(''); return { el: h(('div.' + cls) as 'div', { hidden: true }, h('i'), h('span', null, name), h('b', null, sec)), name, sec, who: -1, v: -1 }; };
   const gA = gapRow('a'), gB = gapRow('b'), gaps = h('div.gaps', { hidden: true, attr: { 'aria-hidden': 'true' } }, gA.el, gB.el), feed = h('div.feed', { attr: { role: 'log' } }), towEl = h('div.tow', { hidden: true });
   const tags = Array.from({ length: MAX_PLAYERS }, () => h('b', { hidden: true })), tagBox = h('div.tags', { attr: { 'aria-hidden': 'true' } }, ...tags);
@@ -56,12 +55,10 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
   const hint = h('div.keys', { hidden: true }, h('span', null, h('kbd', null, 'A'), h('kbd', null, 'D'), ' lean'), h('span', null, h('kbd', null, 'S'), ' slow a touch'), h('span', null, h('kbd', null, 'Space'), ' hop'), h('span', null, h('kbd', null, '1'), '\u2013', h('kbd', null, '8'), ' shout'));
   const grid = h('div.emos', { hidden: true }, ...EMOTES.map((_, i) => emoteTile(i, () => { emote(i); grid.hidden = true; })));
   const shoutBtn = h('button.shoutbtn', { type: 'button', attr: { 'aria-label': 'Shout something' }, on: { click: () => { grid.hidden = !grid.hidden; } } }, emoteFace(4)), menuBtn = h('button.pausebtn', { type: 'button', attr: { 'aria-label': 'Menu' }, on: { click: () => ctx.pause() } }, h('i'), h('i'));
-  let bits = 0; const press = (bit: number, on: boolean) => { const b = on ? bits | bit : bits & ~bit; if (b !== bits) { bits = b; ctx.hooks.touchInput(b); } };
-  const pad = (cls: string, label: string, bit: number, art: SVGSVGElement | string) => { const b = h(`button.pad.${cls}` as 'button', { type: 'button', tabIndex: -1, attr: { 'aria-label': label } }, art);
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on'); press(bit, true); });
-    const up = () => { b.classList.remove('on'); press(bit, false); }; for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, up); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b; };
-  const go = pad('go', 'Boost', IN_BOOST, 'Go');
-  const pads = h('div.pads', { hidden: true }, pad('left', 'Lean left', IN_LEFT, arrow('M27 5v30L7 20z')), pad('right', 'Lean right', IN_RIGHT, arrow('M13 5v30l20-15z')), go, pad('slow', 'Slow', IN_BRAKE, 'Slow'), pad('hop', 'Hop', IN_HOP, 'Hop'));
+  let bits = 0, hopping = 0; const send = () => { const b = stick.bits | hopping; if (b !== bits) { bits = b; ctx.hooks.touchInput(b); } }, stick = joystick(() => send());
+  const hop = h('button.pad.hop', { type: 'button', tabIndex: -1 }, 'Hop'), hopTo = (on: boolean) => { hop.classList.toggle('on', on); hopping = on ? IN_HOP : 0; send(); };
+  hop.addEventListener('pointerdown', (e) => { e.preventDefault(); hop.setPointerCapture(e.pointerId); hopTo(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) hop.addEventListener(t, () => hopTo(false)); hop.addEventListener('contextmenu', (e) => e.preventDefault());
+  const pads = h('div.pads', { hidden: true }, stick.root, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; };
   const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, hint, warnEl, grid, shoutBtn, pads);
 
   // last values shown
@@ -139,10 +136,10 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
     root, flash, identity, setBig(v: number | null) { manual = v !== null; setBig(v); }, warn(t: string | null) { warnApp = t; setWarn(warnPing); },
     show() {
       const s = ctx.hooks.session(); world = s?.world ?? null; track = s?.track ?? null; vPlace = vCount = vTenth = vBoost = -1; wish = wishN = 0; vBig = null; manual = started = false; tick = 0; feed.textContent = ''; msgRank = msgUntil = vTow = 0; towEl.hidden = gaps.hidden = true; vGrid = false; for (const e of tags) e.hidden = true; big.hidden = msg.hidden = boost.hidden = watch.hidden = grid.hidden = plate.hidden = true; pos.data = '-'; suf.data = of.data = ''; lastKind = '';
-      shouts.textContent = ''; pads.hidden = !ctx.touch; root.classList.toggle('touch', ctx.touch); hint.hidden = ctx.touch || !!s && !isActive(s, s.mySlot); plate.className = 'plate'; for (const d of dots) d.style.transform = ''; identity(); measure();
+      shouts.textContent = ''; pads.hidden = !ctx.touch; touchWords(); root.classList.toggle('touch', ctx.touch); hint.hidden = ctx.touch || !!s && !isActive(s, s.mySlot); plate.className = 'plate'; for (const d of dots) d.style.transform = ''; identity(); measure();
     },
-    hide() { press(15, false); clearTimeout(bigT); },
-    touchMode() { key.textContent = 'Go'; pads.hidden = false; hint.hidden = true; root.classList.add('touch'); },
+    hide() { stick.reset(); hopTo(false); clearTimeout(bigT); },
+    touchMode() { touchWords(); pads.hidden = false; hint.hidden = true; root.classList.add('touch'); },
     settings() { fpsEl.hidden = !ctx.settings.showFps; },
     event(_e: SimEvent) { /* src/game/drama.ts turns events into callouts, which arrive with frame() */ },
     shout(name: string, colour: string, k: number, mine: boolean) {
@@ -163,8 +160,8 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
       const who = d.watching, rolling = who >= 0 && t > 1.5 && w.s[who * STRIDE + F.STATUS] !== STATUS.FINISHED; if (tick % 15 === 3) gapsTo(d, w, who, rolling); if (t < 0 !== vGrid) { vGrid = t < 0; if (racer) { names[me] = vGrid ? 'You' : cleanName(s.state.players.find((p) => p.slot === me)?.name); tags[me].textContent = names[me]; tags[me].className = vGrid ? 'you' : ''; } } name(d, who >= 0); label(d, performance.now());
       if (tick % 4 === 2 && track && laneW) for (let i = 0; i < w.n && i < MAX_PLAYERS; i++) { const x = Math.round(Math.max(0, Math.min(1, w.s[i * STRIDE + F.PROG] / track.length)) * laneW); if (x !== dx[i]) { dx[i] = x; dots[i].style.transform = `translateX(${x}px)`; } }
       const b = st === STATUS.RACING && t > 0 ? Math.ceil((w.s[o + F.BOOST] / TUNE.boostTime) * 12) : 0; // twelve steps is plenty
-      if (b !== vBoost) { if ((b > 0) !== vBoost > 0) { boost.hidden = b <= 0; if (b > 0) hint.hidden = true; go.classList.toggle('live', b > 0); } vBoost = b; bar.style.transform = `scaleX(${Math.min(1, b / 12)})`; }
-      const wt = d.watching === me || d.watching < 0 ? -1 : d.watching; if (wt !== vWatch) { vWatch = wt; watch.hidden = wt < 0; if (wt >= 0) watch.replaceChildren('Watching ' + (cleanName(s.state.players.find((p) => p.slot === wt)?.name) || 'a stranger'), h('small', null, (racer ? '' : s.state.out[me] ? 'You\u2019re knocked out' : 'You\u2019re in the next race') + (ctx.touch ? '' : (racer ? '' : '. ') + 'A or D to switch'))); }
+      if (b !== vBoost) { if ((b > 0) !== vBoost > 0) { boost.hidden = b <= 0; if (b > 0) hint.hidden = true; stick.root.classList.toggle('live', b > 0); } vBoost = b; bar.style.transform = `scaleX(${Math.min(1, b / 12)})`; }
+      const wt = d.watching === me || d.watching < 0 ? -1 : d.watching; if (wt !== vWatch) { vWatch = wt; watch.hidden = wt < 0; if (wt >= 0) watch.replaceChildren('Watching ' + (cleanName(s.state.players.find((p) => p.slot === wt)?.name) || 'a stranger'), h('small', null, (racer ? '' : s.state.out[me] ? 'You\u2019re knocked out' : 'You\u2019re in the next race') + (racer ? '' : '. ') + (ctx.touch ? 'Flick the stick to switch' : 'A or D to switch'))); }
       if (!fpsEl.hidden && tick % 30 === 0) { const f = Math.round(d.fps); if (f !== vFps) { vFps = f; fps.data = f + ' fps'; } }
     },
     toggleShouts() { grid.hidden = !grid.hidden; }, closeShouts() { if (grid.hidden) return false; grid.hidden = true; return true; }, dispose() { ro.disconnect(); },

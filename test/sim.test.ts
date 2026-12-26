@@ -6,6 +6,7 @@ import { TrackBuilder, Turtle, type Shape } from '../src/track/builder.ts';
 import { demo } from '../src/track/tracks/demo.ts';
 import { pistonUp, trapOpen } from '../src/sim/motion.ts';
 import { cannonShot } from '../src/track/tracks/parts.ts';
+import { stickBits } from '../src/ui/joystick.ts';
 import { DT, STATUS, START, MARBLE_R, IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RIGHT, type Pad, type Track } from '../src/types.ts';
 
 const LOG = !!process.env.LOG, log = (...a: unknown[]) => { if (LOG) console.log('   ', ...a); };
@@ -304,4 +305,10 @@ test('sizes: they rest on their own radius, and a small marble gives way to a la
   tuned(FREE, () => { const w = new World(t, 2); w.setSize(0, 'small'); w.setSize(1, 'large'); const a = over(t, 0, 12, 0, 0.6), v = along(t, 0, 12, 5); put(w, 0, a, v.map((x) => -x)); put(w, 1, a.map((x, k) => x - v[k] * 0.3), v); const m = (k: number) => w.s[k] * SIZES.small.m + w.s[STRIDE + k] * SIZES.large.m, before = m(F.VZ);
     let hit = false; for (let k = 0; k < 60 && !hit; k++) { w.step(); hit = w.events.some((e) => e.type === 'hit'); } assert.ok(hit); assert.ok(Math.abs(m(F.VZ) - before) < 0.8, 'momentum ' + before + ' ' + m(F.VZ));
     assert.ok(w.s[F.VZ] * v[2] > 0, 'the small one is sent back'); assert.ok(w.s[STRIDE + F.VZ] * v[2] > 0, 'the large one rolls on'); });
+});
+
+test('a joystick pushed part of the way steers less, all the way as much as the keys', () => {
+  const t = make({ ...BOARD, slope: 8, left: 20, right: 20 }, (q) => q.straight(150)), run = (bits: number) => { const w = new World(t, 1); put(w, 0, over(t, 0, 20), along(t, 0, 20, 18)); w.inputs[0] = bits; for (let k = 0; k < 120; k++) w.step(); return w.s[0]; };
+  const none = run(0), side = [0.1, 0.35, 0.6, 1].map((x) => none - run(stickBits(x, 0))); assert.equal(side[0], 0); assert.ok(side[1] > 0.05 && side[2] > side[1] * 1.5 && side[3] > side[2] * 1.2, side.join()); assert.equal(none - side[3], run(IN_RIGHT));
+  assert.equal(stickBits(-1, 0), IN_LEFT); assert.equal(stickBits(0, 1), IN_BRAKE); assert.equal(stickBits(0, -1), IN_BOOST); assert.equal(stickBits(0.95, 0.3) & IN_BRAKE, 0, 'a sloppy thumb does not brake');
 });

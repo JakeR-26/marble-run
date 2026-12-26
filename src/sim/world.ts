@@ -1,6 +1,6 @@
 import type { Obstacle, Pad, Track, SimEvent, SimEventType, Ribbon } from '../types.ts';
 import type { SizeId } from '../types.ts';
-import { DT, MARBLE_R, IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RIGHT, STATUS, TICK_RATE } from '../types.ts';
+import { DT, EASE_STEPS, MARBLE_R, IN_BOOST, IN_BRAKE, IN_EASE, IN_HOP, IN_LEFT, IN_RIGHT, STATUS, TICK_RATE } from '../types.ts';
 import { TrackIndex } from '../track/query.ts';
 import { flipperAngle, flipperRate, pistonUp, trapOpen } from './motion.ts';
 
@@ -111,7 +111,7 @@ export class World {
       if (inp & (IN_LEFT | IN_RIGHT)) {
         // heading: along travel, or along the ribbon when nearly stopped
         let fx = vx / h, fz = vz / h; if (h <= 1.5) { const l = sqrt(T[k] * T[k] + T[k + 2] * T[k + 2]) || 1; fx = T[k] / l; fz = T[k + 2] / l; }
-        const d = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * this.steer * size.turn * (g ? 1 : TUNE.airSteer) * DT;
+        const d = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn * (g ? 1 : TUNE.airSteer) * DT;
         vx -= fz * d; vz += fx * d; // right = T x up
       }
       if (inp & IN_BRAKE && g && sp > 0.5) { const m = 1 - (TUNE.brake * DT) / sp; vx *= m; vy *= m; vz *= m; }

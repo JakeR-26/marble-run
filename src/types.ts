@@ -15,7 +15,9 @@ export const IN_BRAKE = 2; // S
 export const IN_LEFT = 4; // A
 export const IN_RIGHT = 8; // D
 export const IN_HOP = 16; // space: a very small hop, once per press
-export const IN_ALL = 31;
+/** Top three bits: how much of the steering is held back, in eighths. 0 = all of it, as on a keyboard; a joystick pushed part of the way sets more. */
+export const IN_EASE = 5, EASE_STEPS = 8;
+export const IN_ALL = 255;
 /** The host's steering slider when a room opens: the feel all tracks were tuned with. */
 export const STEER_DEFAULT = 0.5;
 

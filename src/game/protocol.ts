@@ -11,7 +11,7 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 5;
+export const GAME_PROTOCOL = 6;
 export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
 

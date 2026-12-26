@@ -52,3 +52,6 @@ Game title: MARBLE RUN.
 ## Voting and knockout
 - `RoomState.voting` (default online, off in practice): `ballot` holds three tracks before every race, `votes` one tick per seat (`M_VOTE`, only in the lobby and results). `voteWinner()` settles ties with a draw fixed by the ballot, so every machine can prepare the leading track early. `playlist` then only lists the races so far. With voting off the host's own line-up is used.
 - `RoomState.knockout`: after each race `cuts` marbles go out, lowest points first; `out[slot]` is their final place, 0 = still in. The sums (`koRounds`, `koCuts`, `koPlan` in `src/game/protocol.ts`) give a final of 4 to 6 from a field of 7 or more, at most five races. Points restart at the final, so its finishing order decides the match. No bots join a knockout under way; somebody joining late takes over a bot that is still in, or watches.
+
+## Touch controls
+`src/ui/joystick.ts`: the stick appears under the thumb in the lower left of the screen. Inputs stay one byte: the top three bits (`IN_EASE`) hold back part of the steering in eighths, so keys and bots, which leave them at 0, always steer fully. Down slows, up is the boost after a fall, hop is a separate button.

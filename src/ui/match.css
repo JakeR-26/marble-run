@@ -120,7 +120,7 @@
 .podium{position:fixed;display:block;overflow-y:auto}.show{padding:1.2rem .7rem 1rem;overflow:hidden}.podium h1,.podium h1.long{font-size:1.9rem}.podium .sub{font-size:1rem}
 .steps{flex:none;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.hero .mb{width:6rem;height:6rem}.step1 .hero .mb{width:8rem;height:8rem}.hero b{font-size:1rem}.hero small{font-size:.9rem}
 .awards{grid-template-columns:minmax(0,1fr)}.podium .panel{padding:1rem 1rem 0}.final{overflow:visible}.podium .foot{position:sticky;bottom:0;background:#fff;padding:.6rem 0 .3rem}.confetti{position:fixed}
-.choice .blurb{display:none}.mr[data-s=race] .toasts{bottom:9.5rem}
+.choice .blurb{display:none}.mr[data-s=race] .toasts{bottom:13rem}.mr .touch .boost,.mr .touch .tow{bottom:13rem}
 .results.poll .card header{order:-3}.results.poll .side{order:-2}.results.poll .prog{display:none}
 .lobby.poll{display:flex;flex-direction:column}.lobby.poll>*,.lobby.poll .left>*{flex:none}.lobby.poll .left{display:contents}.lobby.poll .left>*{margin:0 1rem 1rem}.lobby.poll .left>header{margin-top:1rem}.lobby.poll .panel{order:1;margin:0 0 1rem;border-radius:0}.lobby.poll .left>:not(header){order:2}
 .lineup .ballot{overflow:visible;flex:none}.choice canvas:not(.mb){width:7.5rem;height:5rem}.mr .choice{min-height:6rem}
@@ -136,3 +136,4 @@
 .awards{grid-template-columns:1fr 1fr}.podium .panel{padding:.6rem .8rem 0}.podium .panel h2{font-size:1.2rem;margin-bottom:.3rem}.final li{flex:none;height:2rem}.mr .podium .foot .btn{min-height:2.75rem;font-size:1.05rem}
 .kinds{flex-direction:column;gap:.3rem}.results.poll .side{justify-content:flex-start}.results.poll .prog{display:none}.card .foot .btn{padding-inline:.8rem;font-size:1.05rem}.mr .choice{min-height:4rem;gap:.5rem;padding:.25rem .5rem .25rem .25rem}.choice canvas:not(.mb){width:5.4rem;height:3.6rem}.choice .blurb{display:none}.choice .tx b{font-size:1rem}.fans,.fans .mb{height:1.7rem}.fans .mb{width:1.7rem}.side .ballot{padding:.5rem .6rem .6rem}.ballot header{flex-wrap:wrap;gap:0 .5rem}.lineup .ballot{overflow:visible;flex:none}
 }
+.clock small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

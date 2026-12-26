@@ -66,7 +66,7 @@ class Party {
   /** People steer like a bot with moods: they change keys at moments nobody can predict. */
   drive(p: Player) {
     const s = p.s, w = s.world; if (!w || s.mySlot < 0 || !isActive(s, s.mySlot)) return;
-    if (p.rand() < 0.25) s.setInput(p.rand() < 0.12 ? Math.floor(p.rand() * 32) : botInput(w, s.mySlot, p.drive));
+    if (p.rand() < 0.25) s.setInput(p.rand() < 0.12 ? Math.floor(p.rand() * 256) : botInput(w, s.mySlot, p.drive));
   }
   run(ms: number, until?: () => boolean): boolean {
     const end = this.net.now + ms;

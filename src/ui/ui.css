@@ -179,11 +179,14 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .pad svg{width:2.8rem}
 .mr .pad.on{transform:translateY(.3rem);box-shadow:0 .1rem 0 #b7c3da;background:var(--yel)}
 .pads{inset:0}
-.pad.left{left:1.1rem;bottom:1.6rem}.pad.right{left:6.9rem;bottom:1.6rem}.pad.slow{right:1.1rem;bottom:1.6rem}
-.pad.hop{right:1.1rem;bottom:7.6rem}
-.mr .pad.go{right:6.9rem;bottom:1.6rem;opacity:.55}
-.mr .pad.go.live{opacity:1;background:var(--grn);color:#fff;box-shadow:0 .4rem 0 var(--grnd)}
-.touch .shoutbtn{bottom:8rem}.touch .emos{bottom:12.2rem}.touch .shouts{bottom:8.6rem}
+.mr .pad.hop{right:1.4rem;bottom:1.8rem;width:6.2rem;height:6.2rem;border-radius:50%}
+/* the stick: touch anywhere in the zone, the ring comes to the thumb */
+.stick{position:absolute;left:0;bottom:0;width:50%;height:55%;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ring{position:absolute;left:1.2rem;bottom:1.4rem;width:10rem;height:10rem;border-radius:50%;background:rgba(22,32,74,.42);box-shadow:inset 0 0 0 .22rem rgba(255,255,255,.75);color:#fff}
+.ring>i{position:absolute;left:50%;top:50%;border:.5rem solid transparent;margin:-.5rem;opacity:.8}.ring .l{border-right-color:currentColor;transform:translate(-4.2rem)}.ring .r{border-left-color:currentColor;transform:translate(4.2rem)}.ring .u{border-bottom-color:currentColor;transform:translateY(-4.2rem)}.ring .d{border-top-color:currentColor;transform:translateY(4.2rem)}
+.knob{position:absolute;left:50%;top:50%;width:4.6rem;height:4.6rem;margin:-2.3rem;border-radius:50%;background:#fff;box-shadow:0 .3rem 0 #b7c3da}.stick.held .knob{background:var(--yel);box-shadow:0 .2rem 0 var(--yeld)}
+.stick.live .ring{box-shadow:inset 0 0 0 .3rem #7ff0a0}.stick.live .u{border-bottom-color:#7ff0a0;opacity:1;border-width:.8rem;margin:-.8rem}
+.touch .shoutbtn{bottom:9rem}.touch .emos{bottom:13.2rem}.touch .shouts{bottom:8.6rem}
 
 /* results */
 .results{pointer-events:none}
@@ -283,7 +286,7 @@ html{font-size:16px}
 .lobby nav .btn{padding-inline:.9rem;font-size:1rem;min-height:2.75rem}
 .plate{width:8.4rem;height:4.4rem;padding:.35rem 0 0 .8rem}.plate b{font-size:3.4rem}.plate sup{font-size:1.2rem}.plate small{right:.6rem;bottom:.5rem;font-size:.9rem}.tl,.tr,.mr .pausebtn{top:.7rem}.tl{left:.7rem}.mr .pausebtn{right:.7rem}.tr{right:4.3rem}
 .strip{left:10.5rem;right:15rem;top:1.4rem}.warn{top:3.8rem}.count3{width:6.5rem;height:6.5rem;margin:-3.25rem;font-size:4.2rem;top:7.2rem}.count3.n0{font-size:2.6rem}.flash{font-size:1.9rem;top:29%}.flash.finish{font-size:2.4rem}.boost{bottom:1.2rem;width:15rem;margin-left:-7.5rem;font-size:1.05rem;white-space:nowrap}
-.touch .shoutbtn{bottom:7.6rem;width:3rem;height:3rem}.touch .emos{bottom:.8rem;right:13.5rem}.touch .shouts{bottom:7.6rem}
+.touch .shoutbtn{bottom:8.7rem;width:3rem;height:3rem}.touch .emos{bottom:.8rem;right:13.5rem}.touch .shouts{bottom:7.6rem}
 .card{width:33rem;padding:.7rem 1rem .2rem}.card header{gap:.9rem}.card h2{font-size:1.35rem}.placed{padding:.15rem .7rem 0;border-radius:.7rem}.placed b{font-size:2.1rem}.placed sup{font-size:1rem;margin-top:.1rem}.head{margin:.4rem 0 .2rem;font-size:.8rem}.head,.board li{grid-template-columns:1.6rem 2.4rem 1fr 4.2rem 2.4rem 3rem}.cup .head,.cup .board li{grid-template-columns:1.6rem 2.4rem 1fr 4.2rem 2.4rem 3rem 2.4rem}.board li{flex:none;height:2.35rem}.card .foot{padding:.5rem 0 0}
 .box{padding:1rem 1.4rem .7rem}.box h2{font-size:1.5rem}.row{min-height:2.75rem}.row.q{padding:0}.row:first-of-type{margin-top:0}.acts{margin-top:.5rem;flex-wrap:nowrap}.mr .acts .btn{flex:1;font-size:1.05rem;padding-inline:.6rem}.mr .acts .btn{min-height:2.75rem}
 }
