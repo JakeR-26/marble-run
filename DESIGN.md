@@ -1,0 +1,50 @@
+# Marble Run: design
+
+Browser party game. Up to 12 players, each a customisable marble, race down a marble run. Gravity and the course do
+nearly all the work: A/D nudge very slightly, S brakes very slightly, W does something only just after a respawn (a short
+boost so it is not a dead start). Carry too much speed into an open turn and you go over the edge; you fall, then get put
+back on the track. Some edges are worth leaving on purpose: you land on a lower part of the run.
+
+Ships as ONE static `index.html` (no server of ours). Multiplayer is WebRTC, star topology: the player who made the room
+simulates and everybody else predicts. Must hold 30+ fps with browser hardware acceleration OFF on an ordinary laptop, where WebGL is either a slow
+software implementation or missing altogether; hence two renderers, no textures on scenery, lighting baked into vertex colours.
+
+Read `src/types.ts` first: it is the contract. Then whichever of these you need:
+- `src/sim/world.ts` physics; `src/sim/bot.ts` bots
+- `src/track/builder.ts` turtle-style track DSL; `src/track/query.ts` spatial index and surface maths
+- `tools/simtrack.ts` bot-race report for a track
+
+## House rules
+- TypeScript run directly by node 22 (`node file.ts`) and bundled by esbuild: import with the `.ts` extension, use `import type`, no enums / namespaces / parameter properties.
+- `npx tsc --noEmit` must be clean. Tests: `npm test`. Scratch files go in `tmp/` (gitignored).
+- No runtime dependencies besides peerjs and trystero (transport only). No allocation in per-frame/per-tick hot paths. No external URLs at runtime, except signalling/ICE.
+- To test without a GPU in headless Chromium: `--enable-unsafe-swiftshader --use-angle=swiftshader` gives software WebGL2; `--disable-gpu --disable-software-rasterizer` gives no WebGL at all.
+- Coordinates: y up, yaw 0 looks along +z, a ribbon's N points right of travel. Marble radius 0.5, race speed 10–30 m/s.
+
+## Art direction
+A lovingly made physical toy. Chunky, tactile, saturated, sunny. Think injection-moulded plastic and painted wood, big
+friendly shapes, clean flat colour fields with baked soft light. Not neon-on-black by default, no purple gradients, no emoji as icons.
+Game title: MARBLE RUN.
+
+## Good to know
+- `src/sim/motion.ts` holds how gadgets move. `src/track/tracks/catalog.ts` (generated) lists every track with a mini-map, so menus never build tracks.
+- `b.start(shape, y)` builds the same start for everyone: 12 abreast behind flaps, a steep drop, 46 m, about 20 m/s at its end.
+
+## Main exports
+- `createTransportHost(): Promise<Transport>`, `createTransportClient(code): Promise<Transport>` from `src/net/index.ts`; `createLoopback()` for tests/solo: a host transport with no peers plus `connect()` returning linked client transports with configurable latency/jitter/loss.
+- `createSession(transport, {name, look}): SessionLike` from `src/game/session.ts`
+- `createGlRenderer(canvas): Renderer | null` (`src/render/gl.ts`), `createSoftRenderer(canvas): Renderer` (`src/render/soft.ts`)
+- `src/render/math.ts`: `perspective(out,fovy,aspect,near,far)`, `lookAt(out,eye,target,up)`, `mul(out,a,b)`, `compose(out,pos,quat,scale)`, `frustumPlanes(out,viewProj)`; column-major Float32Array(16)
+- `buildTrackMesh(track, themeId): MeshChunk[]`, `obstacleModels(themeId)`: `{ models: ModelMesh[], draw(track, timeSec, out: ModelDraw[], startCount, eye): number }` (`src/render/trackmesh.ts`)
+- `buildScenery(track, themeId): MeshChunk[]` (`src/render/scenery.ts`), `THEMES: Record<ThemeId, SceneTheme>` (`src/render/themes.ts`)
+- `makeSkin(look, size): Skin`, `sanitizeLook(any): MarbleLook`, `randomLook(seed?)`, `PATTERNS/FINISHES/TRAILS/HATS` lists of `{id,label}` (`src/render/skins.ts`); `hatModels(): { models: ModelMesh[], index(hat: HatId): number }` (`src/render/hats.ts`)
+- `class Fx { constructor(max); event(e: SimEvent, look); trail(i, look, x,y,z, vx,vy,vz, dt); update(dt); particles: Float32Array; count: number; clear() }` (`src/render/fx.ts`)
+- `class ChaseCam { update(dt, pose: Float32Array /*x,y,z,q4,v3*/, world: World, i: number, opts?); intro(t, track); eye: Vec3; view; proj; viewProj; fov; snap() }` (`src/render/camera.ts`)
+- `class Sound { unlock(); setVolume(v); setMuted(b); event(e, isMe, distance); roll(speed, grounded, surfaceStyle); countdown(n); ui(kind); music(themeId|null); update(dt) }` (`src/audio/sound.ts`), all synthesised, no files
+- `createUI(root: HTMLElement, h: UIHooks): UI` (`src/ui/index.ts`); `UIHooks`/`UI` are in `src/ui/types.ts`
+
+## Unlocks, sizes, steering, hop
+- `src/render/skins.ts` lists every item; `cost` = race points to unlock, none = free. `src/ui/store.ts` holds the wallet (browser storage, not enforced online). A race pays its points once, only when at least one other person is in it.
+- `SIZES` in `src/sim/world.ts`: drag only differs on the ground, so jumps and cannons carry every size equally far. Drag is the knob that evens out finishing times; check with a mixed bot field on all tracks after touching it.
+- `steer` (0..1, host, lobby) goes through `steerForce()`: 0.5 is the feel the tracks were tuned with. Sizes and steer are frozen into `RaceInfo` at the start of a race.
+- Hop: `IN_HOP`, state in `F.HOP`, one per press. Any new simulation state must live in `s`.

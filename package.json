@@ -1,0 +1,4 @@
+{ "name":"marble-run","version":"0.1.0","private":true,"type":"module",
+  "scripts":{"build":"node tools/build.mjs","dev":"node tools/build.mjs --serve","test":"node --test test/*.test.ts","deploy":"node tools/deploy.mjs","check":"tsc --noEmit","simtrack":"node tools/simtrack.ts"},
+  "dependencies":{"peerjs":"1.5.5","trystero":"0.27.0"},
+  "devDependencies":{"esbuild":"*","typescript":"^5","@types/node":"^22","peer":"*"} }
