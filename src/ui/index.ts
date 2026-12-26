@@ -7,6 +7,8 @@ import type { Ctx } from './ctx.ts';
 import { customise } from './customise.ts';
 import { h } from './dom.ts';
 import { EMOTES } from './emotes.ts';
+import { cardName } from './match.ts';
+import { countVotes } from '../game/protocol.ts';
 import { hud } from './hud.ts';
 import { lobby } from './lobby.ts';
 import { menu } from './menu.ts';
@@ -47,6 +49,12 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     ctx.earned = !ctx.solo && r && st.players.some((p) => !p.bot && p.slot !== me.slot) ? r.points : 0;
     if (ctx.earned) ctx.wallet.bank([st.code, st.round, ...st.results.map((e) => e.time)].join(), ctx.earned);
   }
+  /** At the start of a race: what is at stake, and how the vote went. */
+  function verdict() {
+    const st = hooks.session()!.state; if (st.phase === 'countdown' && st.knockout && st.rounds > 1) ctx.toast(st.round === st.rounds ? 'The final. First across the line wins the match.' : st.cuts ? (st.cuts > 1 ? 'Lowest two on points go' : 'Lowest on points goes') + ' out after this race' : 'Nobody goes out this time', 4500);
+    const k = st.ballot.indexOf(st.trackId); if (st.phase !== 'countdown' || k < 0 || st.players.filter((p) => !p.bot && p.connected).length < 2) return;
+    const n = countVotes(st), name = cardName(st.trackId); ctx.toast(!n[k] ? 'Nobody voted, so it\u2019s a lucky dip: ' + name : n.filter((x) => x === n[k]).length > 1 ? 'A tie! Drawn from the hat: ' + name : name + ' won with ' + n[k] + (n[k] === 1 ? ' vote' : ' votes'), 3500);
+  }
   const typing = () => { const a = document.activeElement as HTMLInputElement | null; return !!a && a.tagName === 'INPUT' && (a.type === 'text'); };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Tab' || e.key.startsWith('Arrow')) root.classList.add('kb'); // focus rings are for keyboard players
@@ -77,7 +85,7 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     refresh() { if (screen === 'lobby') L.sync(); else if (screen === 'results') R.sync(); else if (screen === 'race') H.identity(); },
     sync() {
       const s = hooks.session(); if (!s) return; const p = s.state.phase, want = p === 'lobby' ? 'lobby' : p === 'results' ? 'results' : 'race'; if (want === 'results' && screen !== 'results') pay();
-      if (want === screen || (screen === 'customise' && want === 'lobby')) ui.refresh(); else if (want === 'lobby') ui.showLobby(); else if (want === 'results') ui.showResults(); else ui.showRace();
+      if (want === screen || (screen === 'customise' && want === 'lobby')) ui.refresh(); else if (want === 'lobby') ui.showLobby(); else if (want === 'results') ui.showResults(); else { ui.showRace(); verdict(); }
     },
     frame(d: HudData) { if (screen === 'race') H.frame(d); }, countdown(n) { H.setBig(n); }, event(e: SimEvent) { if (screen === 'race') H.event(e); }, flash(k: FlashKind, t) { H.flash(k, t); },
     emote(slot, n) { const s = hooks.session(), p = s?.state.players.find((e) => e.slot === slot); if (!s || !p || !EMOTES[n]) return; if (screen === 'lobby') L.say(slot, EMOTES[n].word); else if (screen === 'race') H.shout(cleanName(p.name), p.look.a, n, slot === s.mySlot); else if (screen === 'results') ctx.toast(cleanName(p.name) + ': ' + EMOTES[n].word, 2200); },

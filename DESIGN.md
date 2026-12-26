@@ -48,3 +48,7 @@ Game title: MARBLE RUN.
 - `SIZES` in `src/sim/world.ts`: drag only differs on the ground, so jumps and cannons carry every size equally far. Drag is the knob that evens out finishing times; check with a mixed bot field on all tracks after touching it.
 - `steer` (0..1, host, lobby) goes through `steerForce()`: 0.5 is the feel the tracks were tuned with. Sizes and steer are frozen into `RaceInfo` at the start of a race.
 - Hop: `IN_HOP`, state in `F.HOP`, one per press. Any new simulation state must live in `s`.
+
+## Voting and knockout
+- `RoomState.voting` (default online, off in practice): `ballot` holds three tracks before every race, `votes` one tick per seat (`M_VOTE`, only in the lobby and results). `voteWinner()` settles ties with a draw fixed by the ballot, so every machine can prepare the leading track early. `playlist` then only lists the races so far. With voting off the host's own line-up is used.
+- `RoomState.knockout`: after each race `cuts` marbles go out, lowest points first; `out[slot]` is their final place, 0 = still in. The sums (`koRounds`, `koCuts`, `koPlan` in `src/game/protocol.ts`) give a final of 4 to 6 from a field of 7 or more, at most five races. Points restart at the final, so its finishing order decides the match. No bots join a knockout under way; somebody joining late takes over a bot that is still in, or watches.

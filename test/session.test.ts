@@ -279,3 +279,46 @@ test('somebody with other tracks is told to refresh', () => {
   const g = new Party(43), t = g.net.connect(20); let why = -1; t.onMessage = (_f: string, d: Uint8Array) => { if (d[0] === P.M_REFUSED) why = d[1]; };
   g.run(200); t.send(null, P.packJson(P.M_HELLO, { v: P.GAME_PROTOCOL, tracks: P.trackKey() ^ 1, name: 'Old', look: DEFAULT_LOOK, token: 'oldoldold', ready: false }), true); g.run(300); assert.equal(why, P.R_VERSION);
 });
+
+test('voting: three new tracks before every race, everybody has one vote, the most wanted one is raced', () => {
+  const g = new Party(51), a = g.join(40), b = g.join(60); g.run(1000); const S = () => g.host.state, same = () => { g.run(500); for (const p of g.all) for (const k of ['ballot', 'votes', 'rounds', 'playlist', 'trackId', 'voting'] as const) assert.deepEqual(p.s.state[k], S()[k], k); };
+  a.s.setVoting(true); g.run(300); assert.equal(S().voting, false, 'the host decides'); g.host.setPlaylist(['demo', 'demo']); g.host.setVoting(true); g.host.setRounds(3); same();
+  const first = S().ballot; assert.equal(new Set(first).size, 3); assert.equal(new Set(first.map((id) => CATALOG.find((c) => c.id === id)!.theme)).size, 3); assert.equal(S().rounds, 3);
+  g.host.vote(first[0]); a.s.vote(first[2]); assert.equal(a.s.state.votes[a.s.mySlot], 2, 'shown at once'); b.s.vote(first[1]); g.run(300); b.s.vote(first[2]); b.s.vote('nope'); same(); assert.deepEqual(P.countVotes(S()), [1, 0, 2]); assert.equal(nextTrackId(S()), first[2]);
+  g.host.setPlaylist(['demo']); assert.equal(S().rounds, 3); g.host.start(); g.phase('race'); same(); assert.deepEqual(S().playlist, [first[2]]); assert.equal(S().trackId, first[2]); assert.ok(!isDouble(S()));
+  a.s.vote(first[0]); g.run(300); assert.deepEqual(P.countVotes(S()), [1, 0, 2], 'closed during the race');
+  const w = g.host.world!, end = () => { const w = g.host.world!; for (let i = 0; i < 12; i++) { w.s[i * STRIDE + F.STATUS] = STATUS.FINISHED; w.s[i * STRIDE + F.FINISH] = 900 + i; } }; assert.ok(w); end(); g.phase('results'); same();
+  const second = S().ballot; assert.equal(new Set([...second, ...first]).size, 6, 'nothing twice in a row'); assert.ok(S().votes.every((v) => v === -1)); a.s.vote(second[1]); b.s.vote(second[0]); g.run(300); a.s.leave(); g.run(500); assert.deepEqual(P.countVotes(S()), [1, 0, 0], 'who leaves takes the vote along');
+  g.host.next(); g.phase('race'); assert.equal(S().trackId, second[0]); end(); g.phase('results'); g.host.next(); g.phase('race'); assert.equal(S().playlist.length, 3, 'no votes: one of them all the same'); assert.ok(isDouble(S())); end(); g.phase('results'); assert.deepEqual(S().ballot, []); assert.equal(nextTrackId(S()), null);
+  g.host.toLobby(); g.run(500); assert.equal(S().ballot.length, 3); assert.deepEqual(S().playlist, []); assert.equal(b.s.state.rounds, 3); g.host.setVoting(false); g.run(500); assert.deepEqual(b.s.state.playlist, ['demo', 'demo']); assert.equal(b.s.state.rounds, 2);
+});
+
+test('voting: a tie is drawn the same way everywhere and does not favour a place on the list', () => {
+  const at = [0, 0, 0], r = rng(3); for (let i = 0; i < 600; i++) { const ballot = P.mixTracks(3, r, CATALOG); at[ballot.indexOf(P.voteWinner({ ballot, votes: [] })!)]++; }
+  assert.ok(at.every((n) => n > 160 && n < 240), at.join());
+});
+
+test('knockout: sums for every field and length', () => {
+  assert.deepEqual(P.koPlan(12, 5), [2, 2, 2, 2, 4]);
+  for (let n = 1; n <= 12; n++) { const [lo, hi] = P.koRounds(n); assert.ok(lo >= 1 && lo <= hi && hi <= 5, n + ': ' + lo + '-' + hi); for (let r = lo; r <= hi; r++) { const plan = P.koPlan(n, r), end = plan.pop()!; assert.ok(plan.every((k) => k === 1 || (k === 2 && n > 6)), [n, r, plan].join()); assert.ok(n > 6 ? end >= 4 && end <= 6 : end >= Math.min(n, n > 3 ? 3 : 2), [n, r, end].join()); } }
+});
+
+test('knockout: the lowest drop out and watch, the final is a straight race', () => {
+  const g = new Party(61), a = g.join(40), b = g.join(50); g.run(900); const S = () => g.host.state; g.host.setBots(8); g.host.setKnockout(true); g.run(400);
+  assert.equal(S().rounds, 5); assert.equal(S().playlist.length, 5); assert.deepEqual(b.s.state.playlist, S().playlist); g.host.setBots(12); assert.equal(S().rounds, 5); g.host.setPlaylist(['demo']); assert.equal(S().rounds, 4, '12 need four races'); g.host.setBots(7); assert.equal(S().rounds, 2);
+  g.host.setPlaylist(['demo', 'demo', 'demo']); g.host.start(); g.phase('race'); assert.equal(S().cuts, 1);
+  /** Finish in this order of slots. */
+  const end = (order: number[]) => { const w = g.host.world!; order.forEach((i, k) => { w.s[i * STRIDE + F.STATUS] = STATUS.FINISHED; w.s[i * STRIDE + F.FINISH] = 900 + k; }); g.phase('results'); g.run(400); for (const p of g.all) if (!p.closed) { assert.deepEqual(p.s.state.out, S().out); assert.deepEqual(p.s.state.results, S().results); } };
+  end([0, 3, 4, 1, 5, 6, 2]); assert.equal(S().out[2], 7); assert.ok(!isDouble(S(), 3)); g.host.next(); g.phase('race'); assert.ok(!isActive(b.s, 2)); assert.equal(S().cuts, 2); assert.equal(S().players.length, 7);
+  end([0, 1, 5, 3, 4, 6]); assert.equal(S().out[6], 6); assert.equal(S().results.length, 6); for (const i of [4, 5]) assert.equal(S().players.find((p) => p.slot === i)!.points, 17); assert.equal(S().out[4], 5, '4 and 5 are level, 5 came home first');
+  const late = g.join(30); g.run(600); assert.ok(S().out[late.s.mySlot] === 0 && S().players.length === 7, 'takes over from a bot that is still in');
+  g.host.next(); g.phase('race'); assert.equal(S().cuts, 0); assert.ok(S().players.every((p) => S().out[p.slot] || p.points === 0)); const inn = S().players.filter((p) => !S().out[p.slot]).map((p) => p.slot); assert.equal(inn.length, 4);
+  end([1, 0, ...inn.filter((i) => i > 1)]); assert.deepEqual(P.standing(S()).map((p) => p.slot), [1, 0, ...inn.filter((i) => i > 1), 4, 6, 2]); g.host.toLobby(); g.run(300); assert.ok(S().out.every((v) => !v)); g.host.setKnockout(false); assert.deepEqual(S().playlist, ['demo', 'demo', 'demo']);
+});
+
+test('knockout: goes on without people, and without those who leave', () => {
+  const g = new Party(62), a = g.join(40); g.run(900); g.host.setBots(6); g.host.setKnockout(true); g.host.setVoting(true); g.host.setRounds(4); g.run(300); const S = () => g.host.state; g.host.start(); g.phase('race'); a.s.leave(); g.run(500);
+  const end = (order: number[]) => { const w = g.host.world!; order.forEach((i, k) => { w.s[i * STRIDE + F.STATUS] = STATUS.FINISHED; w.s[i * STRIDE + F.FINISH] = 900 + k; }); };
+  end([1, 2, 3, 4, 5, 0]); g.phase('results'); assert.equal(S().out[1], 6, 'who left goes first'); g.host.next(); g.phase('race'); assert.equal(S().players.length, 5, 'no new bots'); end([2, 3, 4, 5, 0]); g.phase('results'); assert.equal(S().out[0], 5);
+  g.host.vote(S().ballot[1]); assert.equal(P.countVotes(S())[1], 1, 'still has a vote'); g.host.next(); g.phase('race'); g.run(9000); assert.equal(S().phase, 'race', 'bots get time to finish'); end([2, 3, 4, 5]); g.phase('results'); assert.equal(S().out.filter(Boolean).length, 3);
+});

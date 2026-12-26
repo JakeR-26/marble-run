@@ -14,7 +14,7 @@ import { createLoopback, createTransportClient, createTransportHost } from '../n
 import { createUI } from '../ui/index.ts';
 import type { UIHooks } from '../ui/index.ts';
 import { cleanName } from '../ui/store.ts';
-import { createSession, indexOf, isActive } from './session.ts';
+import { createSession, indexOf, isActive, nextTrackId } from './session.ts';
 import { Drama } from './drama.ts';
 import type { Callout } from './drama.ts';
 import { Ears } from './ears.ts';
@@ -42,8 +42,8 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   let menuId = trackIds()[Math.floor(Math.random() * trackIds().length)], attract: Attract | null = null;
   const menuLooks = Array.from({ length: MAX_PLAYERS }, (_, i) => randomLook(i * 7 + 3)), pose = new Float32Array(10), mine = new Float32Array(10), ground = new Float32Array(7);
 
-  const adopt = (t: Transport) => {
-    const s = (session = createSession(t, { name: ui.name, look: ui.look })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
+  const adopt = (t: Transport, vote = false) => {
+    const s = (session = createSession(t, { name: ui.name, look: ui.look, vote })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
     s.onChange = () => { if (s === session) { ui.sync(); } };
     s.onEvent = (e) => { if (s === session) onEvent(s, e); };
     s.onEmote = (slot, n) => { if (s === session) ui.emote(slot, n); };
@@ -51,7 +51,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
     ui.showLobby();
   };
   const connect = (p: Promise<Transport>) => {
-    const id = ++attempt; p.then((t) => { if (id !== attempt) t.close(); else adopt(t); }, (e) => { if (id === attempt) ui.showError(e instanceof Error ? e.message : 'That did not work. Try again?'); });
+    const id = ++attempt; p.then((t) => { if (id !== attempt) t.close(); else adopt(t, true); }, (e) => { if (id === attempt) ui.showError(e instanceof Error ? e.message : 'That did not work. Try again?'); });
   };
   const leave = () => { attempt++; const s = session; session = null; s?.leave(); fx.clear(); cam.snap(); ui.showMenu(); };
   const hooks: UIHooks = {
@@ -110,15 +110,15 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const still = matchMedia('(prefers-reduced-motion: reduce)'), calls: Callout[] = [], ears = new Ears();
   const drama = new Drama((c) => { if (calls.length < 8) calls.push(c); }, (i) => { const n = session?.state.players.find((p) => p.slot === i)?.name; return n ? cleanName(n) : 'A stranger'; });
   function mask(s: SessionLike) { let m = 0; for (let i = 0; i < MAX_PLAYERS; i++) if (isActive(s, i)) m |= 1 << i; return m; }
-  function begin(w: World, t: Track) { shown = w; fx.clear(); cam.snap(); beep = 0; party = tow = 0; watching = -1; handsOff = 0; calls.length = 0; drama.reset(t); sound.tense(false); }
+  function begin(w: World, t: Track) { shown = w; fx.clear(); cam.snap(); beep = 0; party = tow = 0; watching = -1; handsOff = 0; calls.length = 0; drama.reset(t); sound.tense(false); warmId = ''; jobs.length = 0; warmed.clear(); }
 
   /** The next race's track, meshes and tables, one part every few frames while nobody is driving, so that the countdown starts without a hitch. */
-  let warmId = '', jobAt = 0; const jobs: (() => void)[] = [], slow = [0, ''] as [number, string];
+  let warmId = '', jobAt = 0; const warmed = new Set<string>(), jobs: (() => void)[] = [], slow = [0, ''] as [number, string];
   function plan(id: string, wait: number) {
     if (id === warmId) return; warmId = id; jobs.length = 0; jobAt = performance.now() + wait; let t: Track | null = null; const later = (f: (t: Track) => void) => jobs.push(() => { if (t) f(t); });
     jobs.push(() => { try { t = getTrack(id); } catch { /* not a track we know */ } });
     later(indexOf); later((t) => new World(t, MAX_PLAYERS, indexOf(t))); later(warmCamera); later((t) => view.warm(t, 2));
-    const show = (t: Track) => { if (session && !session.world) view.setTrack(t); };
+    const show = (t: Track) => { warmed.add(id); if (session && !session.world) view.setTrack(t); };
     later((t) => buildAway(id, (r) => { if (id !== warmId) return; if (r) { view.adopt(t, r.mesh, r.scenery); later(show); } else { later(raysFor); later((t) => view.warm(t, 0)); later((t) => view.warm(t, 1)); later(show); } }));
   }
   function work(now: number) { if (!jobs.length || now < jobAt) return; const n = jobs.length, t = performance.now(); jobs.shift()!(); const ms = performance.now() - t; if (ms > slow[0]) { slow[0] = ms; slow[1] = warmId + ' jobs left ' + (n - 1); } jobAt = performance.now() + Math.max(50, ms * 1.5); }
@@ -163,7 +163,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
       fx.update(dt); view.begin(cam, now / 1000); drawMarbles(w, s, looks, dt);
       const seg = w.s[i * STRIDE + F.SEG]; sound.roll(sp, w.grounded[i] === 1, seg >= 0 ? t.ribbons[w.index.segRibbon[seg]].style : 'main'); sound.music(music ? t.theme : null);
       view.end(t, clock, time, fx); hud.tow = tow; hud.time = time; hud.fps = view.fps; hud.watching = i; ui.frame(hud); if (ui.screen !== 'race') calls.length = 0;
-      const next = s.state.phase === 'results' ? s.state.playlist?.[s.state.round] : ''; if (next) plan(next, 1500); if (s.state.phase === 'results') work(now); // round is 1-based, so this is the one after
+      if (s.state.phase === 'results') { const next = nextTrackId(s.state), id = next && warmed.has(next) ? s.state.ballot.find((b) => !warmed.has(b)) : next; if (id) plan(id, 1500); work(now); } // the likely one first, then whatever else the vote may turn to
     } else if (!s) {
       if (ui.opaque) return; view.pace(gap, t0);
       if (!attract || attract.t > 75) { if (attract) { const l = trackIds(); menuId = l[(l.indexOf(menuId) + 1) % l.length]; } attract = new Attract(getTrack(menuId), menuLooks); view.setTrack(attract.track); view.setLooks(menuLooks); fx.clear(); cam.snap(); shown = null; warmId = ''; jobs.length = 0; }
@@ -172,7 +172,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
       a.pose(star, mine); cam.update(dt, mine, a.world, star); follow(star); fx.update(dt); view.begin(cam, now / 1000);
       drawMarbles(a.world, null, menuLooks, dt); view.end(a.track, a.world.tick / 120, a.t, fx); sound.music(music ? a.track.theme : null); sound.roll(0, false, 'main');
     } else { // lobby: get the next track's meshes ready
-      plan(s.state.playlist?.[0] ?? s.state.trackId, 200); if (jobs.length) work(now); else { syncLooks(s); view.stepSkins(); }
+      plan(nextTrackId(s.state) ?? s.state.trackId, 200); if (jobs.length) work(now); else { syncLooks(s); view.stepSkins(); }
       sound.tense(false); sound.draft(0); sound.belt(0);
       sound.music(null);
     }

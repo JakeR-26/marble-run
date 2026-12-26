@@ -58,10 +58,10 @@ export function lobby(ctx: Ctx) {
     });
     text(count, solo ? '' : people.length + ' of ' + MAX_PLAYERS + ' here');
     if (!hst && aim >= 0) return browse(-1); if (aim > st.playlist.length) aim = st.playlist.length; L.sync(); B.sync();
-    bots.set(st.bots, hst); steer.hidden = !hst; if (document.activeElement !== steer || !hst || +steer.value === st.steer) { steer.value = String(st.steer); steerSays(st.steer); } text(start.firstChild!, st.rounds > 1 ? 'Start the match' : 'Start the race'); start.hidden = !hst; ready.hidden = hst;
+    bots.set(st.bots, hst); root.classList.toggle('poll', st.voting); if (st.voting && aim >= 0) return browse(-1); steer.hidden = !hst; if (document.activeElement !== steer || !hst || +steer.value === st.steer) { steer.value = String(st.steer); steerSays(st.steer); } text(start.firstChild!, st.rounds > 1 ? 'Start the match' : 'Start the race'); start.hidden = !hst; ready.hidden = hst;
     const me = st.players.find((p) => p.slot === s.mySlot), guests = people.filter((p) => !p.host), set = guests.filter((p) => p.ready).length;
     text(ready.firstChild!, me?.ready ? 'Hang on, not ready' : 'I\u2019m ready'); ready.classList.toggle('green', !me?.ready); ready.classList.toggle('blue', !!me?.ready);
-    text(note, hst ? (solo ? '' : !guests.length ? 'Nobody else yet. You can still race.' : set === guests.length ? 'Everyone\u2019s ready' : set + ' of ' + guests.length + ' ready') : me?.ready ? 'Waiting for the host to start' : 'The host picks the tracks'); note.hidden = !note.textContent;
+    text(note, hst ? (solo ? '' : !guests.length ? 'Nobody else yet. You can still race.' : set === guests.length ? 'Everyone\u2019s ready' : set + ' of ' + guests.length + ' ready') : me?.ready ? 'Waiting for the host to start' : st.voting ? 'Vote for a track, then say you\u2019re ready' : 'The host picks the tracks'); note.hidden = !note.textContent;
   }
   return {
     root, sync,

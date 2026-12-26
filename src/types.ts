@@ -170,9 +170,15 @@ export interface RaceResult { slot: number; name: string; place: number; /** ms,
 export type Phase = 'lobby' | 'countdown' | 'race' | 'results';
 export interface RoomState {
   phase: Phase; code: string; 
-  /** the match: one track id per race, 1..MAX_RACES. trackId = playlist[round-1], rounds = playlist.length */ playlist: string[];
+  /** the match: one track id per race, 1..MAX_RACES. trackId = playlist[round-1], rounds = playlist.length. When voting, only the races so far: the list grows by one at each start */ playlist: string[];
+  /** everybody votes for the next track, instead of the host picking them all */ voting: boolean;
+  /** the tracks to vote on in the lobby and between races (kept during the race that follows), else empty */ ballot: string[];
+  /** slot -> index in ballot, or -1 */ votes: number[];
   trackId: string; bots: number; // bots = fill up to this many racers
   /** how much marbles answer to left and right, 0..1: 0 = not at all, 0.5 = a slight lean, 1 = enough to tell good drivers from bad */ steer: number;
+  /** knockout: the lowest on points drop out after each race and watch; the last race is a straight final */ knockout: boolean;
+  /** slot -> 0 while still in, else the final place of somebody knocked out (99 = came too late to take part) */ out: number[];
+  /** how many go out after the current race */ cuts: number;
   rounds: number; round: number; // a cup of `rounds` races; round is 1-based
   players: PlayerInfo[]; results: RaceResult[];
 }
@@ -197,9 +203,9 @@ export interface SessionLike {
   onEmote: (slot: number, emote: number) => void; // 0..7
   /** The session is over; message is for the player. */
   onClosed: (message: string) => void;
-  setName(name: string): void; setLook(look: MarbleLook): void; setReady(r: boolean): void; emote(n: number): void;
+  setName(name: string): void; setLook(look: MarbleLook): void; setReady(r: boolean): void; emote(n: number): void; /** For a track of the ballot. Can be changed until the race starts. */ vote(track: string): void;
   // host only
   /** The whole match: one track per race (1..MAX_RACES, repeats allowed). Lobby, or races that have not started yet. */
-  setPlaylist(ids: string[]): void; setBots(fillTo: number): void; setSteer(steer: number): void; start(): void; next(): void; toLobby(): void; kick(slot: number): void;
+  setPlaylist(ids: string[]): void; /** Lobby only: vote on the tracks or use the playlist; how many races when voting; knockout or points. */ setVoting(on: boolean): void; setRounds(n: number): void; setKnockout(on: boolean): void; setBots(fillTo: number): void; setSteer(steer: number): void; start(): void; next(): void; toLobby(): void; kick(slot: number): void;
   leave(): void;
 }

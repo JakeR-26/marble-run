@@ -85,7 +85,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
   function identity() { // names, colours, count: only when the room changes
     const s = ctx.hooks.session(); if (!s) return; const st = s.state; n = s.world?.n ?? st.players.length; field = s.world ? st.players.filter((p) => isActive(s, p.slot)).length : st.players.length;
     for (let i = 0; i < MAX_PLAYERS; i++) { const p = st.players.find((e) => e.slot === i); dots[i].hidden = !p || i >= n || !isActive(s, i); names[i] = cleanName(p?.name); colours[i] = p?.look.a ?? '#fff'; tags[i].textContent = names[i]; if (p) dots[i].style.background = p.look.a; dots[i].className = i === s.mySlot ? 'me' : ''; }
-    round.data = st.rounds > 1 ? 'Race ' + st.round + ' of ' + st.rounds : s.track?.name ?? ''; vWatch = -2;
+    round.data = st.knockout && st.rounds > 1 && st.round === st.rounds ? 'The final' : st.rounds > 1 ? 'Race ' + st.round + ' of ' + st.rounds : s.track?.name ?? ''; vWatch = -2;
     const me = st.players.find((p) => p.slot === s.mySlot); setWarn(me && !s.isHost && me.ping > 300 ? 'Slow connection, ' + Math.round(me.ping / 10) * 10 + ' ms' : null);
   }
   /** One banner at a time: a lesser one never cuts a greater one short. */
@@ -164,7 +164,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
       if (tick % 4 === 2 && track && laneW) for (let i = 0; i < w.n && i < MAX_PLAYERS; i++) { const x = Math.round(Math.max(0, Math.min(1, w.s[i * STRIDE + F.PROG] / track.length)) * laneW); if (x !== dx[i]) { dx[i] = x; dots[i].style.transform = `translateX(${x}px)`; } }
       const b = st === STATUS.RACING && t > 0 ? Math.ceil((w.s[o + F.BOOST] / TUNE.boostTime) * 12) : 0; // twelve steps is plenty
       if (b !== vBoost) { if ((b > 0) !== vBoost > 0) { boost.hidden = b <= 0; if (b > 0) hint.hidden = true; go.classList.toggle('live', b > 0); } vBoost = b; bar.style.transform = `scaleX(${Math.min(1, b / 12)})`; }
-      const wt = d.watching === me || d.watching < 0 ? -1 : d.watching; if (wt !== vWatch) { vWatch = wt; watch.hidden = wt < 0; if (wt >= 0) watch.replaceChildren('Watching ' + (cleanName(s.state.players.find((p) => p.slot === wt)?.name) || 'a stranger'), h('small', null, (racer ? '' : 'You\u2019re in the next race') + (ctx.touch ? '' : (racer ? '' : '. ') + 'A or D to switch'))); }
+      const wt = d.watching === me || d.watching < 0 ? -1 : d.watching; if (wt !== vWatch) { vWatch = wt; watch.hidden = wt < 0; if (wt >= 0) watch.replaceChildren('Watching ' + (cleanName(s.state.players.find((p) => p.slot === wt)?.name) || 'a stranger'), h('small', null, (racer ? '' : s.state.out[me] ? 'You\u2019re knocked out' : 'You\u2019re in the next race') + (ctx.touch ? '' : (racer ? '' : '. ') + 'A or D to switch'))); }
       if (!fpsEl.hidden && tick % 30 === 0) { const f = Math.round(d.fps); if (f !== vFps) { vFps = f; fps.data = f + ' fps'; } }
     },
     toggleShouts() { grid.hidden = !grid.hidden; }, closeShouts() { if (grid.hidden) return false; grid.hidden = true; return true; }, dispose() { ro.disconnect(); },

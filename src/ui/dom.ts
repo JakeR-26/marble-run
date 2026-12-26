@@ -42,7 +42,7 @@ export function stepper(label: string, min: number, max: number, show: (n: numbe
   const out = h('output'), go = (d: number) => { const n = Math.max(min, Math.min(max, v + d)); if (n !== v) change(n); };
   const less = h('button.step', { type: 'button', attr: { 'aria-label': 'Fewer: ' + label }, on: { click: () => go(-1) } }, h('i.minus')), more = h('button.step', { type: 'button', attr: { 'aria-label': 'More: ' + label }, on: { click: () => go(1) } }, h('i.minus'), h('i.plus'));
   const root = h('div.stepper', { attr: { role: 'group', 'aria-label': label } }, h('span.lab', null, label), less, out, more);
-  return { root, set(n: number, enabled: boolean) { v = n; text(out, show(n)); less.disabled = !enabled || n <= min; more.disabled = !enabled || n >= max; root.classList.toggle('ro', !enabled); } };
+  return { root, set(n: number, enabled: boolean, lo = min, hi = max) { v = n; text(out, show(n)); less.disabled = !enabled || n <= lo; more.disabled = !enabled || n >= hi; root.classList.toggle('ro', !enabled); } };
 }
 
 export const ordinal = (n: number) => (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');

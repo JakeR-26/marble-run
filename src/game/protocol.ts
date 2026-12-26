@@ -11,8 +11,8 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 4;
-export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5; // client -> host
+export const GAME_PROTOCOL = 5;
+export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
 
 /** Reasons for M_REFUSED. Only the number travels. */
@@ -30,10 +30,33 @@ export const POINTS = [15, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 /** ---- The match: one track per race ---- */
 /** Known track ids only, at most MAX_RACES. May come back empty: the caller decides what to do then. */
 export function cleanPlaylist(v: unknown): string[] { const ids = trackIds(); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && ids.includes(x)).slice(0, MAX_RACES) : []; }
-/** The last race of a match of three or more pays double. */
-export const isDouble = (s: { round: number; rounds: number }, round = s.round): boolean => s.rounds >= 3 && round === s.rounds;
-/** Track of the race that comes up: the first one in the lobby, the following one from then on; null when the last race is under way or over. */
-export const nextTrackId = (s: RoomState): string | null => (s.phase === 'lobby' ? s.playlist[0] : s.playlist[s.round]) ?? null;
+/** The last race of a match of three or more pays double, except in a knockout. */
+export const isDouble = (s: { round: number; rounds: number; knockout?: boolean }, round = s.round): boolean => !s.knockout && s.rounds >= 3 && round === s.rounds;
+/** ---- Knockout: one or two go out after each race until the final ---- */
+export const KO_RACES = 5;
+/** The smallest final, and how many may go out at once, for a field of this size. */
+const koTarget = (field: number) => (field > 6 ? 4 : field > 3 ? 3 : 2), koStep = (field: number) => (field > 6 ? 2 : 1);
+/** Fewest and most races: a big field needs a few to get down to a final of six, a small one runs out of marbles to drop. */
+export function koRounds(field: number): [number, number] { return [field > 6 ? Math.ceil((field - 6) / 2) + 1 : Math.min(2, Math.max(1, field - 1)), Math.max(1, Math.min(KO_RACES, field - koTarget(field) + 1))]; }
+/** How many of the `alive` go out after this race, with `left` races to come after it. Single exits come first, so that fewer people watch for long. If somebody has left the room, fewer need to go. */
+export function koCuts(field: number, alive: number, left: number): number { if (left < 1) return 0; const e = Math.min(Math.max(0, alive - koTarget(field)), koStep(field) * left); return Math.max(e >= left ? 1 : 0, e - koStep(field) * (left - 1)); }
+/** Exits after each race of a whole match in which nobody leaves; the last entry is the size of the final. */
+export function koPlan(field: number, rounds: number): number[] { const out: number[] = []; let alive = field; for (let left = rounds - 1; left > 0; left--) { const k = koCuts(field, alive, left); out.push(k); alive -= k; } return [...out, alive]; }
+/** Everybody in the order of the match so far: those still in by points, then those knocked out, the last to go first. */
+export function standing(s: Pick<RoomState, 'players' | 'results' | 'out'>): PlayerInfo[] {
+  const place = (p: PlayerInfo) => s.results.find((r) => r.slot === p.slot)?.place ?? 99;
+  return [...s.players].sort((a, b) => s.out[a.slot] - s.out[b.slot] || b.points - a.points || place(a) - place(b) || a.slot - b.slot);
+}
+export const BALLOT = 3;
+/** Votes for each track of the ballot. */
+export const countVotes = (s: Pick<RoomState, 'ballot' | 'votes'>): number[] => s.ballot.map((_, k) => s.votes.filter((v) => v === k).length);
+/** The track that wins the vote as it stands. Ties (and no votes at all) are settled by a draw fixed by the ballot, so that every machine can get the right track ready early. */
+export function voteWinner(s: Pick<RoomState, 'ballot' | 'votes'>): string | null {
+  if (!s.ballot.length) return null; const n = countVotes(s), top = Math.max(...n), tied = s.ballot.filter((_, k) => n[k] === top);
+  let draw = 7; for (const c of s.ballot.join()) draw = (Math.imul(draw, 31) + c.charCodeAt(0)) >>> 0; draw = Math.imul(draw ^ (draw >>> 15), 0x2c1b3c6d) >>> 0; return tied[(draw >>> 8) % tied.length];
+}
+/** Track of the race that comes up: the first one in the lobby, the following one from then on; null when the last race is under way or over. When voting: the one in the lead. */
+export const nextTrackId = (s: RoomState): string | null => s.voting ? (s.phase === 'lobby' || s.phase === 'results' ? voteWinner(s) : null) : (s.phase === 'lobby' ? s.playlist[0] : s.playlist[s.round]) ?? null;
 /** Up to n different tracks in random order. Neighbours differ in world where possible, and worlds come round evenly. `sizes`: wanted length class of each race, as far as there are any. */
 export function mixTracks(n: number, rand: () => number, pool: readonly TrackCard[], sizes?: readonly string[], used: readonly string[] = []): string[] {
   const left = pool.map((c) => ({ c, luck: rand() })), worlds = new Map<string, number>(), out: string[] = []; let last = '';
@@ -110,11 +133,12 @@ export function unpackRoom(d: Uint8Array, code: string): { state: MatchState; ra
     const i = slot(r.slot); if (i < 0 || seen & (1 << i)) continue; seen |= 1 << i;
     results.push({ slot: i, name: sanitizeName(r.name), place: int(r.place, 1, MAX_PLAYERS, MAX_PLAYERS), time: int(r.time, -1, 36e5, -1), falls: int(r.falls, 0, 999, 0), points: int(r.points, 0, 99, 0) });
   }
-  let playlist = cleanPlaylist(v.playlist); if (!playlist.length) playlist = trackIds().slice(0, 1);
-  const rounds = playlist.length, round = int(v.round, 1, rounds, 1), won: Winner[] = [], awards: Award[] = [];
+  const voting = v.voting === true, ballot = voting ? [...new Set(cleanPlaylist(v.ballot))].slice(0, BALLOT) : [], ticks = Array.isArray(v.votes) ? v.votes : [], votes = Array.from({ length: MAX_PLAYERS }, (_, i) => int(ticks[i], -1, ballot.length - 1, -1));
+  let playlist = cleanPlaylist(v.playlist); if (!playlist.length && !voting) playlist = trackIds().slice(0, 1);
+  const rounds = voting ? int(v.rounds, 1, MAX_RACES, 1) : playlist.length, round = int(v.round, 1, rounds, 1), won: Winner[] = [], awards: Award[] = [];
   for (const w of list(v.won, MAX_RACES)) won.push({ slot: slot(w.slot), name: sanitizeName(w.name) });
   for (const a of list(v.awards, 6)) if (slot(a.slot) >= 0 && AWARDS.includes(a.kind as Award['kind'])) awards.push({ kind: a.kind as Award['kind'], slot: slot(a.slot), name: sanitizeName(a.name), value: int(a.value, 0, 1e6, 0), race: int(a.race, 0, rounds, 0) });
-  const state: MatchState = { phase: v.phase as Phase, code, playlist, trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards };
+  const state: MatchState = { phase: v.phase as Phase, code, playlist, voting, ballot, votes, knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards };
   let race: RaceInfo | null = null;
   const q = v.race as Record<string, unknown> | null;
   if (state.phase !== 'lobby') {
