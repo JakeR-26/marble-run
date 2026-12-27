@@ -74,7 +74,7 @@
 .choice canvas:not(.mb){width:9.9rem;height:6.6rem;border-radius:.7rem;flex:none}.choice .tx b{display:block;font:400 1.25rem/1.15 MRDisplay,sans-serif}.choice small{display:block;font-size:.875rem;line-height:1.25}.choice .blurb{opacity:.8}
 .fans{display:flex;height:2.2rem;padding-left:.3rem;margin-top:.1rem}.fans .mb{width:2.2rem;height:2.2rem;margin-left:-.4rem;flex:none;animation:hopin .25s cubic-bezier(.2,.8,.3,1.4)}
 @keyframes hopin{from{transform:translateY(-.7rem) scale(.6)}}
-.mr .choice .n{font:400 2rem/1 MRDisplay,sans-serif;min-width:1.4rem;text-align:right}.mr .choice.on{background:var(--yel)}
+.mr .choice .n{font:400 2rem/1 MRDisplay,sans-serif;min-width:1.4rem;margin-left:auto;text-align:right}.choice.none .n{opacity:.45}.mr .choice.on{background:var(--yel)}.mr .choice.hot,.mr .choice.hot:not(.on):hover{background:var(--blu);color:#fff}.mr .choice.lost{opacity:.4}
 @media (hover:hover){.mr .choice:not(.on):hover{background:#d8e1f2}}
 .side .ballot{background:#fff;border-radius:1.2rem;padding:.9rem 1rem 1rem}.lineup .ballot{flex:1;min-height:0;overflow-y:auto;padding:.3rem;margin:-.3rem}.lineup .choice{flex:none}
 @media (prefers-reduced-motion:reduce){.fans .mb{animation:none}}

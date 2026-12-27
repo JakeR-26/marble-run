@@ -67,7 +67,7 @@ export function results(ctx: Ctx) {
       const c = card(st.playlist[st.round]); nextUp.hidden = over || st.voting; V.root.hidden = over || !st.voting; root.classList.toggle('poll', !V.root.hidden); if (!V.root.hidden) V.sync(finalNext ? 'Vote for the final' : 'Vote for race ' + (st.round + 1), isDouble(st, st.round + 1)); if (!nextUp.hidden) { drawMap(map, c); map.parentElement!.style.background = c ? MAP[c.theme].bg : ''; text(nName, cardName(st.playlist[st.round])); text(nMeta, meta(c)); text(nBlurb, c?.blurb ?? ''); dbl.hidden = !isDouble(st, st.round + 1); change.hidden = !s.isHost; }
     }
     B.sync();
-    const hst = s.isHost; next.hidden = !hst && !(over && cup); back.hidden = !hst || (over && (cup || st.voting)); leave.hidden = hst && !ctx.solo; text(next.firstChild!, over ? (cup ? 'To the podium' : st.voting ? 'New match' : 'Race again') : finalNext ? 'Start the final' : isDouble(st, st.round + 1) ? 'Last race' : 'Next race');
+    const hst = s.isHost; next.hidden = !hst && !(over && cup); next.disabled = !over && st.drawn >= 0; back.hidden = !hst || (over && (cup || st.voting)); leave.hidden = hst && !ctx.solo; text(next.firstChild!, over ? (cup ? 'To the podium' : st.voting ? 'New match' : 'Race again') : finalNext ? 'Start the final' : isDouble(st, st.round + 1) ? 'Last race' : 'Next race');
     text(note, 'Waiting for the host'); note.hidden = hst || (over && cup);
   }
   function hide() { clearTimeout(turnT); clearTimeout(stageT); picking = onPodium = false; B.hide(); P.hide(); cards.inert = side.inert = false; cards.hidden = side.hidden = false; }

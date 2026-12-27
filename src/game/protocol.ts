@@ -11,7 +11,7 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 7;
+export const GAME_PROTOCOL = 8;
 export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
 
@@ -48,15 +48,23 @@ export function standing(s: Pick<RoomState, 'players' | 'results' | 'out'>): Pla
   return [...s.players].sort((a, b) => s.out[a.slot] - s.out[b.slot] || b.points - a.points || place(a) - place(b) || a.slot - b.slot);
 }
 export const BALLOT = 3;
+/** How long the draw is on show, ms. */
+export const DRAW_TIME = 3200;
 /** Votes for each track of the ballot. */
 export const countVotes = (s: Pick<RoomState, 'ballot' | 'votes'>): number[] => s.ballot.map((_, k) => s.votes.filter((v) => v === k).length);
-/** The track that wins the vote as it stands. Ties (and no votes at all) are settled by a draw fixed by the ballot, so that every machine can get the right track ready early. */
-export function voteWinner(s: Pick<RoomState, 'ballot' | 'votes'>): string | null {
+/** How likely each track of the ballot is to be drawn: its share of the votes, or the same for all when nobody has voted. */
+export function chances(s: Pick<RoomState, 'ballot' | 'votes'>): number[] { const n = countVotes(s), all = n.reduce((a, b) => a + b, 0); return n.map((x) => (all ? x / all : 1 / n.length)); }
+/** Index of the track that luck (0..1) picks. */
+export function drawTrack(s: Pick<RoomState, 'ballot' | 'votes'>, luck: number): number {
+  const c = chances(s); let k = -1; for (let i = 0; i < c.length && (k < 0 || luck >= 0); i++) if (c[i] > 0) { k = i; luck -= c[i]; } return k;
+}
+/** The likeliest track, to have it ready early. Ties go by a draw fixed by the ballot. */
+export function voteLeader(s: Pick<RoomState, 'ballot' | 'votes'>): string | null {
   if (!s.ballot.length) return null; const n = countVotes(s), top = Math.max(...n), tied = s.ballot.filter((_, k) => n[k] === top);
   let draw = 7; for (const c of s.ballot.join()) draw = (Math.imul(draw, 31) + c.charCodeAt(0)) >>> 0; draw = Math.imul(draw ^ (draw >>> 15), 0x2c1b3c6d) >>> 0; return tied[(draw >>> 8) % tied.length];
 }
-/** Track of the race that comes up: the first one in the lobby, the following one from then on; null when the last race is under way or over. When voting: the one in the lead. */
-export const nextTrackId = (s: RoomState): string | null => s.voting ? (s.phase === 'lobby' || s.phase === 'results' ? voteWinner(s) : null) : (s.phase === 'lobby' ? s.playlist[0] : s.playlist[s.round]) ?? null;
+/** Track of the race that comes up: the first one in the lobby, the following one from then on; null when the last race is under way or over. When voting: the one drawn, before that the likeliest. */
+export const nextTrackId = (s: RoomState): string | null => s.voting ? (s.phase === 'lobby' || s.phase === 'results' ? s.ballot[s.drawn] ?? voteLeader(s) : null) : (s.phase === 'lobby' ? s.playlist[0] : s.playlist[s.round]) ?? null;
 /** Up to n different tracks in random order. Neighbours differ in world where possible, and worlds come round evenly. `sizes`: wanted length class of each race, as far as there are any. */
 export function mixTracks(n: number, rand: () => number, pool: readonly TrackCard[], sizes?: readonly string[], used: readonly string[] = []): string[] {
   const left = pool.map((c) => ({ c, luck: rand() })), worlds = new Map<string, number>(), out: string[] = []; let last = '';
@@ -138,7 +146,7 @@ export function unpackRoom(d: Uint8Array, code: string): { state: MatchState; ra
   const rounds = voting ? int(v.rounds, 1, MAX_RACES, 1) : playlist.length, round = int(v.round, 1, rounds, 1), won: Winner[] = [], awards: Award[] = [];
   for (const w of list(v.won, MAX_RACES)) won.push({ slot: slot(w.slot), name: sanitizeName(w.name) });
   for (const a of list(v.awards, 6)) if (slot(a.slot) >= 0 && AWARDS.includes(a.kind as Award['kind'])) awards.push({ kind: a.kind as Award['kind'], slot: slot(a.slot), name: sanitizeName(a.name), value: int(a.value, 0, 1e6, 0), race: int(a.race, 0, rounds, 0) });
-  const state: MatchState = { phase: v.phase as Phase, code, playlist, voting, ballot, votes, knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
+  const state: MatchState = { phase: v.phase as Phase, code, playlist, voting, ballot, votes, drawn: int(v.drawn, -1, ballot.length - 1, -1), knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
   let race: RaceInfo | null = null;
   const q = v.race as Record<string, unknown> | null;
   if (state.phase !== 'lobby') {

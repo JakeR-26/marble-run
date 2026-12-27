@@ -177,7 +177,7 @@ export interface RoomState {
   /** the match: one track id per race, 1..MAX_RACES. trackId = playlist[round-1], rounds = playlist.length. When voting, only the races so far: the list grows by one at each start */ playlist: string[];
   /** everybody votes for the next track, instead of the host picking them all */ voting: boolean;
   /** the tracks to vote on in the lobby and between races (kept during the race that follows), else empty */ ballot: string[];
-  /** slot -> index in ballot, or -1 */ votes: number[];
+  /** slot -> index in ballot, or -1 */ votes: number[]; /** the track of the ballot that was drawn, or -1 while votes still count */ drawn: number;
   trackId: string; bots: number; // bots = fill up to this many racers
   /** how much marbles answer to left and right, 0..1: 0 = not at all, 0.5 = a slight lean, 1 = enough to tell good drivers from bad */ steer: number;
   /** knockout: the lowest on points drop out after each race and watch; the last race is a straight final */ knockout: boolean;

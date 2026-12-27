@@ -124,6 +124,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .stepper .lab{flex:1}
 .stepper output{min-width:4.2rem;text-align:center;font:400 1.25rem MRDisplay,sans-serif}
 .mr .step{position:relative;width:2.75rem;height:2.75rem;border-radius:.7rem;background:#e9eef8;box-shadow:inset 0 -.25rem 0 #c3cee3}
+.mr .btn:disabled{opacity:.45;cursor:default}
 .mr .step:disabled{opacity:.35;cursor:default}
 .stepper.ro .step{display:none}.stepper.ro{min-height:3.25rem}.stepper.ro output{text-align:right}
 .step i{position:absolute;left:50%;top:46%;width:1rem;height:.28rem;margin:-.14rem -.5rem;background:var(--ink);border-radius:.1rem}.step .plus{transform:rotate(90deg)}

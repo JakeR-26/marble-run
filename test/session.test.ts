@@ -280,22 +280,24 @@ test('somebody with other tracks is told to refresh', () => {
   g.run(200); t.send(null, P.packJson(P.M_HELLO, { v: P.GAME_PROTOCOL, tracks: P.trackKey() ^ 1, name: 'Old', look: DEFAULT_LOOK, token: 'oldoldold', ready: false }), true); g.run(300); assert.equal(why, P.R_VERSION);
 });
 
-test('voting: three new tracks before every race, everybody has one vote, the most wanted one is raced', () => {
-  const g = new Party(51), a = g.join(40), b = g.join(60); g.run(1000); const S = () => g.host.state, same = () => { g.run(500); for (const p of g.all) for (const k of ['ballot', 'votes', 'rounds', 'playlist', 'trackId', 'voting'] as const) assert.deepEqual(p.s.state[k], S()[k], k); };
+test('voting: three new tracks before every race, everybody has one vote, votes are chances', () => {
+  const g = new Party(51), a = g.join(40), b = g.join(60); g.run(1000); const S = () => g.host.state, same = () => { g.run(500); for (const p of g.all) for (const k of ['ballot', 'votes', 'rounds', 'playlist', 'trackId', 'voting', 'drawn'] as const) assert.deepEqual(p.s.state[k], S()[k], k); };
   a.s.setVoting(true); g.run(300); assert.equal(S().voting, false, 'the host decides'); g.host.setPlaylist(['demo', 'demo']); g.host.setVoting(true); g.host.setRounds(3); same();
   const first = S().ballot; assert.equal(new Set(first).size, 3); assert.equal(new Set(first.map((id) => CATALOG.find((c) => c.id === id)!.theme)).size, 3); assert.equal(S().rounds, 3);
   g.host.vote(first[0]); a.s.vote(first[2]); assert.equal(a.s.state.votes[a.s.mySlot], 2, 'shown at once'); b.s.vote(first[1]); g.run(300); b.s.vote(first[2]); b.s.vote('nope'); same(); assert.deepEqual(P.countVotes(S()), [1, 0, 2]); assert.equal(nextTrackId(S()), first[2]);
-  g.host.setPlaylist(['demo']); assert.equal(S().rounds, 3); g.host.start(); g.phase('race'); same(); assert.deepEqual(S().playlist, [first[2]]); assert.equal(S().trackId, first[2]); assert.ok(!isDouble(S()));
+  g.host.setPlaylist(['demo']); assert.equal(S().rounds, 3); g.host.start(); same(); const won = first[S().drawn]; assert.ok(S().phase === 'lobby' && (won === first[0] || won === first[2]), 'drawn from what got votes, for all to see'); assert.equal(nextTrackId(a.s.state), won); b.s.vote(first[1]); g.host.start(); same(); assert.deepEqual(P.countVotes(S()), [1, 0, 2], 'closed once drawn');
+  g.phase('race'); same(); assert.deepEqual(S().playlist, [won]); assert.equal(S().trackId, won); assert.ok(!isDouble(S()));
   a.s.vote(first[0]); g.run(300); assert.deepEqual(P.countVotes(S()), [1, 0, 2], 'closed during the race');
   const w = g.host.world!, end = () => { const w = g.host.world!; for (let i = 0; i < 12; i++) { w.s[i * STRIDE + F.STATUS] = STATUS.FINISHED; w.s[i * STRIDE + F.FINISH] = 900 + i; } }; assert.ok(w); end(); g.phase('results'); same();
   const second = S().ballot; assert.equal(new Set([...second, ...first]).size, 6, 'nothing twice in a row'); assert.ok(S().votes.every((v) => v === -1)); a.s.vote(second[1]); b.s.vote(second[0]); g.run(300); a.s.leave(); g.run(500); assert.deepEqual(P.countVotes(S()), [1, 0, 0], 'who leaves takes the vote along');
   g.host.next(); g.phase('race'); assert.equal(S().trackId, second[0]); end(); g.phase('results'); g.host.next(); g.phase('race'); assert.equal(S().playlist.length, 3, 'no votes: one of them all the same'); assert.ok(isDouble(S())); end(); g.phase('results'); assert.deepEqual(S().ballot, []); assert.equal(nextTrackId(S()), null);
-  g.host.toLobby(); g.run(500); assert.equal(S().ballot.length, 3); assert.deepEqual(S().playlist, []); assert.equal(b.s.state.rounds, 3); g.host.setVoting(false); g.run(500); assert.deepEqual(b.s.state.playlist, ['demo', 'demo']); assert.equal(b.s.state.rounds, 2);
+  g.host.toLobby(); g.run(500); g.host.start(); assert.ok(S().drawn >= 0); g.host.setVoting(false); g.run(4000); assert.equal(S().phase, 'lobby', 'called off'); g.host.setVoting(true); g.host.setRounds(3); g.run(500); assert.equal(S().drawn, -1); assert.equal(S().ballot.length, 3); assert.deepEqual(S().playlist, []); assert.equal(b.s.state.rounds, 3); g.host.setVoting(false); g.run(500); assert.deepEqual(b.s.state.playlist, ['demo', 'demo']); assert.equal(b.s.state.rounds, 2);
 });
 
-test('voting: a tie is drawn the same way everywhere and does not favour a place on the list', () => {
-  const at = [0, 0, 0], r = rng(3); for (let i = 0; i < 600; i++) { const ballot = P.mixTracks(3, r, CATALOG); at[ballot.indexOf(P.voteWinner({ ballot, votes: [] })!)]++; }
-  assert.ok(at.every((n) => n > 160 && n < 240), at.join());
+test('voting: the draw follows the shares of the votes', () => {
+  const ballot = ['a', 'b', 'c'], r = rng(3), of = (votes: number[]) => { const at = [0, 0, 0]; for (let i = 0; i < 5000; i++) at[P.drawTrack({ ballot, votes }, r())]++; return at.map((n) => n / 5000); };
+  const near = (votes: number[], want: number[]) => { const got = of(votes); assert.deepEqual(P.chances({ ballot, votes }), want); got.forEach((g, k) => assert.ok(want[k] === 0 ? g === 0 : Math.abs(g - want[k]) < 0.03, `${votes}: ${got}`)); };
+  near([0, 0, 0, 1, 1, -1], [3 / 5, 2 / 5, 0]); near([-1, 2, 2], [0, 0, 1]); near([-1, -1], [1 / 3, 1 / 3, 1 / 3]); near([0, 1, 2, 2], [1 / 4, 1 / 4, 1 / 2]); assert.equal(P.drawTrack({ ballot, votes: [0, 1] }, 1), 1);
 });
 
 test('knockout: sums for every field and length', () => {

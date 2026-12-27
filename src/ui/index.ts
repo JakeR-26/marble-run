@@ -8,7 +8,7 @@ import { customise } from './customise.ts';
 import { h } from './dom.ts';
 import { EMOTES } from './emotes.ts';
 import { cardName } from './match.ts';
-import { countVotes } from '../game/protocol.ts';
+import { chances, countVotes } from '../game/protocol.ts';
 import { hud } from './hud.ts';
 import { lobby } from './lobby.ts';
 import { menu } from './menu.ts';
@@ -53,7 +53,7 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
   function verdict() {
     const st = hooks.session()!.state; if (st.phase === 'countdown' && st.knockout && st.rounds > 1) ctx.toast(st.round === st.rounds ? 'The final. First across the line wins the match.' : st.cuts ? (st.cuts > 1 ? 'Lowest two on points go' : 'Lowest on points goes') + ' out after this race' : 'Nobody goes out this time', 4500);
     const k = st.ballot.indexOf(st.trackId); if (st.phase !== 'countdown' || k < 0 || st.players.filter((p) => !p.bot && p.connected).length < 2) return;
-    const n = countVotes(st), name = cardName(st.trackId); ctx.toast(!n[k] ? 'Nobody voted, so it\u2019s a lucky dip: ' + name : n.filter((x) => x === n[k]).length > 1 ? 'A tie! Drawn from the hat: ' + name : name + ' won with ' + n[k] + (n[k] === 1 ? ' vote' : ' votes'), 3500);
+    const n = countVotes(st), name = cardName(st.trackId), c = Math.round(chances(st)[k] * 100); ctx.toast(!n[k] ? 'Nobody voted, so it\u2019s a lucky dip: ' + name : c === 100 ? name + ' got every vote' : name + ' came up, on a ' + c + '% chance', 3500);
   }
   const typing = () => { const a = document.activeElement as HTMLInputElement | null; return !!a && a.tagName === 'INPUT' && (a.type === 'text'); };
   const onKey = (e: KeyboardEvent) => {
