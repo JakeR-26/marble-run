@@ -1,6 +1,6 @@
 import { buildAway } from './mesher.ts'; // first: see there
 import type { MarbleLook, SessionLike, SimEvent, Track, Transport } from '../types.ts';
-import { IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RIGHT, MARBLE_R, MAX_PLAYERS, START, STATUS } from '../types.ts';
+import { IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, MARBLE_R, MAX_PLAYERS, START, STATUS } from '../types.ts';
 import { World, F, STRIDE } from '../sim/world.ts';
 import { botInput } from '../sim/bot.ts';
 import { surfaceBelow } from '../track/query.ts';
@@ -22,7 +22,7 @@ import { startTicker } from './ticker.ts';
 import type { RaceView } from '../ui/hud.ts';
 import { View } from './view.ts';
 
-const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP };
+const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP, KeyR: 256 }; // 256: reset, see step()
 const COUNT = 3.5; // seconds of countdown
 
 /** Bots racing behind the menu. */
@@ -179,7 +179,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   }
   let star = 0, beep = 0; const order: number[] = []; const seen = new Uint8Array(MAX_PLAYERS), spots = new Float32Array(MAX_PLAYERS * 3);
   const hud: RaceView = { time: 0, fps: 60, watching: 0, drama, calls, vp: cam.viewProj, seen, spots, tow: 0 };
-  function step(s: SessionLike, now: number) { lastSim = now; s.setInput(ui.capturing || spectating0(s) ? 0 : keys | touch); s.update(now); }
+  function step(s: SessionLike, now: number) { lastSim = now; s.setInput(ui.capturing || spectating0(s) ? 0 : ((keys & IN_RESET) === IN_RESET ? keys & ~IN_RESET : keys) & 255 | touch | (keys & 256 ? IN_RESET : 0)); s.update(now); } // both arrows held cancel out
   const spectating0 = (s: SessionLike) => !s.world || !isActive(s, s.mySlot);
   // keeps a hidden or very slow tab simulating and talking to the others
   startTicker((now) => { if (session && (document.hidden || now - last > 100 || now - lastSim > 24)) step(session, now); });

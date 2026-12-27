@@ -1,5 +1,5 @@
 import type { SimEvent, Track } from '../types.ts';
-import { IN_HOP, MAX_PLAYERS, STATUS } from '../types.ts';
+import { IN_HOP, IN_RESET, MAX_PLAYERS, STATUS } from '../types.ts';
 import type { Callout, Drama } from '../game/drama.ts';
 import { F, STRIDE, TUNE } from '../sim/world.ts';
 import { isActive } from '../game/session.ts';
@@ -48,18 +48,20 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
   const dots = Array.from({ length: MAX_PLAYERS }, () => h('i')), lane = h('div.lane', null, ...dots), strip = h('div.strip', { attr: { 'aria-hidden': 'true' } }, lane, h('div.flag'));
   const big = h('div.count3', { hidden: true }), msg = h('div.flash', { hidden: true, attr: { role: 'status' } }), watch = h('div.watch', { hidden: true }), warnEl = h('div.warn', { hidden: true, attr: { role: 'alert' } });
   const bar = h('i'), how = h('span'), key = h('kbd', null, 'W'), boost = h('div.boost', { hidden: true }, h('div', null, how, key, h('span', null, ' to get going')), h('div.fuel', null, bar));
+  const backHow = h('span'), backKey = h('kbd', null, 'R'), off = h('div.boost.off', { hidden: true }, h('div', null, backHow, backKey, h('span', null, ' to reset'))); let vOff = false;
   const gapRow = (cls: string) => { const name = document.createTextNode(''), sec = document.createTextNode(''); return { el: h(('div.' + cls) as 'div', { hidden: true }, h('i'), h('span', null, name), h('b', null, sec)), name, sec, who: -1, v: -1 }; };
   const gA = gapRow('a'), gB = gapRow('b'), gaps = h('div.gaps', { hidden: true, attr: { 'aria-hidden': 'true' } }, gA.el, gB.el), feed = h('div.feed', { attr: { role: 'log' } }), towEl = h('div.tow', { hidden: true });
   const tags = Array.from({ length: MAX_PLAYERS }, () => h('b', { hidden: true })), tagBox = h('div.tags', { attr: { 'aria-hidden': 'true' } }, ...tags);
   const shouts = h('div.shouts', { attr: { 'aria-hidden': 'true' } });
-  const hint = h('div.keys', { hidden: true }, h('span', null, h('kbd', null, 'A'), h('kbd', null, 'D'), ' lean'), h('span', null, h('kbd', null, 'S'), ' slow a touch'), h('span', null, h('kbd', null, 'Space'), ' hop'), h('span', null, h('kbd', null, '1'), '\u2013', h('kbd', null, '8'), ' shout'));
+  const hint = h('div.keys', { hidden: true }, h('span', null, h('kbd', null, 'A'), h('kbd', null, 'D'), ' lean'), h('span', null, h('kbd', null, 'S'), ' slow a touch'), h('span', null, h('kbd', null, 'Space'), ' hop'), h('span', null, h('kbd', null, 'R'), ' reset'), h('span', null, h('kbd', null, '1'), '\u2013', h('kbd', null, '8'), ' shout'));
   const grid = h('div.emos', { hidden: true }, ...EMOTES.map((_, i) => emoteTile(i, () => { emote(i); grid.hidden = true; })));
   const shoutBtn = h('button.shoutbtn', { type: 'button', attr: { 'aria-label': 'Shout something' }, on: { click: () => { grid.hidden = !grid.hidden; } } }, emoteFace(4)), menuBtn = h('button.pausebtn', { type: 'button', attr: { 'aria-label': 'Menu' }, on: { click: () => ctx.pause() } }, h('i'), h('i'));
-  let bits = 0, hopping = 0; const send = () => { const b = stick.bits | hopping; if (b !== bits) { bits = b; ctx.hooks.touchInput(b); } }, stick = joystick(() => send());
-  const hop = h('button.pad.hop', { type: 'button', tabIndex: -1 }, 'Hop'), hopTo = (on: boolean) => { hop.classList.toggle('on', on); hopping = on ? IN_HOP : 0; send(); };
-  hop.addEventListener('pointerdown', (e) => { e.preventDefault(); hop.setPointerCapture(e.pointerId); hopTo(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) hop.addEventListener(t, () => hopTo(false)); hop.addEventListener('contextmenu', (e) => e.preventDefault());
-  const pads = h('div.pads', { hidden: true }, stick.root, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; };
-  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, hint, warnEl, grid, shoutBtn, pads);
+  let bits = 0, held = 0; const send = () => { const b = stick.bits | held; if (b !== bits) { bits = b; ctx.hooks.touchInput(b); } }, stick = joystick(() => send());
+  const pad = (cls: string, label: string, bit: number) => { const b = h(`button.pad.${cls}` as 'button', { type: 'button', tabIndex: -1 }, label), to = (on: boolean) => { b.classList.toggle('on', on); held = on ? held | bit : held & ~bit; send(); };
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); to(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => to(false)); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b; };
+  const hop = pad('hop', 'Hop', IN_HOP), back = pad('back', 'Reset', IN_RESET);
+  const pads = h('div.pads', { hidden: true }, stick.root, back, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; text(backHow, ctx.touch ? 'Tap Reset' : 'Press '); off.lastElementChild!.lastElementChild!.textContent = ctx.touch ? ' to go back' : ' to reset'; backKey.hidden = ctx.touch; };
+  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, hint, warnEl, grid, shoutBtn, pads);
 
   // last values shown
   let vPlace = -1, vCount = -1, vTenth = -1, vBoost = -1, vBig: number | null = null, vWatch = -2, vFps = -1, tick = 0, manual = false, n = 0, laneW = 0, flashT = 0, moveT = 0, bigT = 0, lastKind = '', lastAt = 0, started = false, warnApp: string | null = null, vWarn = '';
@@ -138,7 +140,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
       const s = ctx.hooks.session(); world = s?.world ?? null; track = s?.track ?? null; vPlace = vCount = vTenth = vBoost = -1; wish = wishN = 0; vBig = null; manual = started = false; tick = 0; feed.textContent = ''; msgRank = msgUntil = vTow = 0; towEl.hidden = gaps.hidden = true; vGrid = false; for (const e of tags) e.hidden = true; big.hidden = msg.hidden = boost.hidden = watch.hidden = grid.hidden = plate.hidden = true; pos.data = '-'; suf.data = of.data = ''; lastKind = '';
       shouts.textContent = ''; pads.hidden = !ctx.touch; touchWords(); root.classList.toggle('touch', ctx.touch); hint.hidden = ctx.touch || !!s && !isActive(s, s.mySlot); plate.className = 'plate'; for (const d of dots) d.style.transform = ''; identity(); measure();
     },
-    hide() { stick.reset(); hopTo(false); clearTimeout(bigT); },
+    hide() { stick.reset(); held = 0; send(); clearTimeout(bigT); },
     touchMode() { touchWords(); pads.hidden = false; hint.hidden = true; root.classList.add('touch'); },
     settings() { fpsEl.hidden = !ctx.settings.showFps; },
     event(_e: SimEvent) { /* src/game/drama.ts turns events into callouts, which arrive with frame() */ },
@@ -159,6 +161,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
       while (d.calls.length) call(d.calls.shift()!, w, racer ? me : -1);
       const who = d.watching, rolling = who >= 0 && t > 1.5 && w.s[who * STRIDE + F.STATUS] !== STATUS.FINISHED; if (tick % 15 === 3) gapsTo(d, w, who, rolling); if (t < 0 !== vGrid) { vGrid = t < 0; if (racer) { names[me] = vGrid ? 'You' : cleanName(s.state.players.find((p) => p.slot === me)?.name); tags[me].textContent = names[me]; tags[me].className = vGrid ? 'you' : ''; } } name(d, who >= 0); label(d, performance.now());
       if (tick % 4 === 2 && track && laneW) for (let i = 0; i < w.n && i < MAX_PLAYERS; i++) { const x = Math.round(Math.max(0, Math.min(1, w.s[i * STRIDE + F.PROG] / track.length)) * laneW); if (x !== dx[i]) { dx[i] = x; dots[i].style.transform = `translateX(${x}px)`; } }
+      const lost = racer && !fin && w.s[o + F.LOST] > 0.3; if (lost !== vOff) { vOff = lost; off.hidden = !lost; back.classList.toggle('live', lost); }
       const b = st === STATUS.RACING && t > 0 ? Math.ceil((w.s[o + F.BOOST] / TUNE.boostTime) * 12) : 0; // twelve steps is plenty
       if (b !== vBoost) { if ((b > 0) !== vBoost > 0) { boost.hidden = b <= 0; if (b > 0) hint.hidden = true; stick.root.classList.toggle('live', b > 0); } vBoost = b; bar.style.transform = `scaleX(${Math.min(1, b / 12)})`; }
       const wt = d.watching === me || d.watching < 0 ? -1 : d.watching; if (wt !== vWatch) { vWatch = wt; watch.hidden = wt < 0; if (wt >= 0) watch.replaceChildren('Watching ' + (cleanName(s.state.players.find((p) => p.slot === wt)?.name) || 'a stranger'), h('small', null, (racer ? '' : s.state.out[me] ? 'You\u2019re knocked out' : 'You\u2019re in the next race') + (racer ? '' : '. ') + (ctx.touch ? 'Flick the stick to switch' : 'A or D to switch'))); }

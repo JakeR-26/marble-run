@@ -63,6 +63,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .sheet section{margin-bottom:1.35rem}
 .custom h3{font-size:1.25rem;margin-bottom:.6rem}
 .shop{padding:1.1rem 1.8rem 0}.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem;margin-top:.55rem}.mr .tabs .opt{font-size:1rem}
+.shop .who{display:flex;align-items:center;justify-content:space-between;gap:1rem}.shop .name{display:flex;align-items:center;gap:.6rem;flex:1;min-width:0;max-width:18rem;font-size:1.05rem}.shop .name input{flex:1;min-width:0;height:2.75rem;padding:0 .8rem;border-radius:.7rem;background:#e9eef8;font:400 1.2rem MRDisplay,sans-serif}.shop .purse{flex:none}
 .purse{font:400 1.2rem/1.2 MRDisplay,sans-serif}.menu .purse,.results header .purse{font-size:1rem}.menu .purse{text-align:center;margin-top:.9rem;background:#fff;border-radius:.7rem;padding:.35rem .8rem}.results header .purse{margin-top:.2rem}.podium .purse{text-align:center;font-size:1rem}
 .sizes3{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}.mr .sizes3 .opt{justify-content:flex-start;padding:.3rem .6rem .7rem;font-size:1rem;text-align:center}.sizes3 small{font-size:.875rem;line-height:1.25}
 .price{position:absolute;right:.25rem;top:.25rem;display:none;align-items:center;gap:.2rem;background:var(--ink);color:#fff;border-radius:.5rem;padding:.14rem .35rem;font-size:.875rem;line-height:1}.locked .price{display:flex}.mr .tiles .opt.locked{padding-top:1.5rem}.mr .deal .btn:disabled{opacity:.4;cursor:default}.lock{width:.7rem;height:.8rem;color:var(--yel)}.mr .tiles .lock{width:.7rem;margin:0}
@@ -164,6 +165,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .boost{z-index:1;left:50%;bottom:.7rem;width:19rem;margin-left:-9.5rem;padding:.5rem .9rem .6rem;background:#fff;border-radius:1rem;text-align:center;font:400 1.3rem/1 MRDisplay,sans-serif}
 .fuel{height:.5rem;margin-top:.4rem;border-radius:.35rem;background:#d8e1f2;overflow:hidden}.fuel i{display:block;height:100%;background:var(--grn);transform-origin:0 0}
 .mr kbd{display:inline-block;min-width:1.9rem;padding:.2rem .4rem;border-radius:.4rem;background:var(--ink);color:#fff;font:400 1.1rem/1.2 MRDisplay,sans-serif;text-align:center;margin-right:.2rem}
+.boost.off{padding-bottom:.6rem;width:auto;margin:0;transform:translateX(-50%);white-space:nowrap}.boost.off kbd{margin:0}.boost.off:has(~.keys:not([hidden])){bottom:4.6rem}
 .keys{left:50%;bottom:1.2rem;width:max-content;transform:translateX(-50%);display:flex;gap:1.4rem;background:#fff;border-radius:.8rem;padding:.55rem 1rem}
 .warn{left:50%;top:5rem;width:max-content;transform:translateX(-50%);background:var(--red);color:#fff;border-radius:.6rem;padding:.5rem .9rem}
 .shouts{left:1.2rem;bottom:1.2rem;display:flex;flex-direction:column;gap:.45rem;align-items:flex-start}
@@ -179,6 +181,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .pad svg{width:2.8rem}
 .mr .pad.on{transform:translateY(.3rem);box-shadow:0 .1rem 0 #b7c3da;background:var(--yel)}
 .pads{inset:0}
+.mr .pad.back{right:8.4rem;bottom:1.8rem;width:4.6rem;height:4.6rem;border-radius:50%;font-size:1rem;opacity:.7}.mr .pad.back.live{opacity:1;background:var(--red);color:#fff;box-shadow:0 .4rem 0 var(--redd)}
 .mr .pad.hop{right:1.4rem;bottom:1.8rem;width:6.2rem;height:6.2rem;border-radius:50%}
 /* the stick: touch anywhere in the zone, the ring comes to the thumb */
 .stick{position:absolute;left:0;bottom:0;width:50%;height:55%;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -248,7 +251,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .stage h2{left:1rem;top:1rem;font-size:1.25rem;width:5rem}.stage .hint{display:none}.stage .spin{width:13.500rem;height:13.500rem}.stage .btn{position:absolute;right:.8rem;bottom:.7rem;font-size:1rem;min-height:2.75rem;padding-inline:.8rem}
 .stage{justify-content:flex-start}.turntable{margin-left:-2rem}.turntable:before{width:17rem;height:17rem;margin:-8.5rem}
 .sheet{padding:1.1rem 1rem .5rem}.foot{padding:.7rem 1rem .6rem}
-.tiles{grid-template-columns:repeat(4,1fr)}.shop{padding:.8rem 1rem 0}.tabs{gap:.2rem}.mr .tabs .opt{font-size:.875rem;min-width:0}.mr .sizes3 .opt{padding-inline:.3rem}
+.tiles{grid-template-columns:repeat(4,1fr)}.shop{padding:.8rem 1rem 0}.shop .name span{display:none}.shop .purse{font-size:1rem}.tabs{gap:.2rem}.mr .tabs .opt{font-size:.875rem;min-width:0}.mr .sizes3 .opt{padding-inline:.3rem}
 .lobby{display:block;overflow-y:auto;background:var(--yel)}
 .lobby .left{padding:1rem 1rem .5rem}.ticket{flex-direction:column;align-items:flex-start;gap:.6rem}.ticket .roomcode{font-size:3.6rem}
 .tray{flex:none;grid-template-columns:repeat(3,1fr);grid-template-rows:none;gap:1.5rem .2rem;}.mr .tray{padding:2.5rem .5rem .9rem}.seat.empty{display:none}

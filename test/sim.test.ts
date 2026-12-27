@@ -5,9 +5,10 @@ import { botInput } from '../src/sim/bot.ts';
 import { TrackBuilder, Turtle, type Shape } from '../src/track/builder.ts';
 import { demo } from '../src/track/tracks/demo.ts';
 import { pistonUp, trapOpen } from '../src/sim/motion.ts';
+import { getTrack } from '../src/track/tracks/index.ts';
 import { cannonShot } from '../src/track/tracks/parts.ts';
 import { stickBits } from '../src/ui/joystick.ts';
-import { DT, STATUS, START, MARBLE_R, IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RIGHT, type Pad, type Track } from '../src/types.ts';
+import { DT, STATUS, START, MARBLE_R, IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, type Pad, type Track } from '../src/types.ts';
 
 const LOG = !!process.env.LOG, log = (...a: unknown[]) => { if (LOG) console.log('   ', ...a); };
 const G = TUNE.gravity, tuned = <T>(over: Partial<typeof TUNE>, f: () => T): T => { const old = { ...TUNE }; Object.assign(TUNE, over); try { return f(); } finally { Object.assign(TUNE, old); } };
@@ -157,10 +158,10 @@ test('deterministic; load() + same inputs reproduces the run; emitEvents has no 
   assert.equal(b.events.length, 0);
 });
 
-test('fall off an open edge: noticed fast, back on the track, W helps', () => {
+test('fall off an open edge: noticed fast, nothing puts you back until you press reset, W helps', () => {
   const t = make({ ...BOARD, railL: 0, railR: 0 }, (q) => q.straight(60, { slope: 6 }).turn(120, 22, { left: 4, right: 4, R: 8 }).straight(60)), w = new World(t, 1); put(w, 0, over(t, 0, 40), along(t, 0, 40, 24)); let left = 0, fall = 0, back = 0;
-  for (let k = 0; k < 1200 && !back; k++) { w.step(); if (!left && w.s[F.AIR] > 0.2) left = w.tick; for (const e of w.events) { if (e.type === 'fall') fall ||= e.tick; if (e.type === 'respawn') back = e.tick; } }
-  log('air->fall', (fall - left) * DT, 'fall->back', (back - fall) * DT); assert.ok(fall && (fall - left) * DT < 0.35); assert.ok((back - fall) * DT < 1);
+  for (let k = 0; k < 1200 && !back; k++) { w.inputs[0] = fall && w.tick >= fall + 240 ? IN_RESET : 0; w.step(); if (!left && w.s[F.AIR] > 0.2) left = w.tick; for (const e of w.events) { if (e.type === 'fall') fall ||= e.tick; if (e.type === 'respawn') back = e.tick; } }
+  log('air->fall', (fall - left) * DT, 'fall->back', (back - fall) * DT); assert.ok(fall && (fall - left) * DT < 0.35); assert.ok(back - fall >= 240 && back - fall < 243); w.inputs[0] = 0;
   const c = new World(t, 1); c.load(w.s, w.tick); w.inputs[0] = IN_BOOST; for (let k = 0; k < 120; k++) { w.step(); c.step(); } log('1 s after respawn: W', w.speed(0), 'nothing', c.speed(0));
   assert.ok(w.speed(0) > c.speed(0) + 3 && w.speed(0) < 11.5); for (let k = 0; k < 600; k++) w.step(); assert.equal(w.s[F.BOOST], 0, 'the boost runs out');
 });
@@ -188,7 +189,21 @@ test('ghosts stay ghosts until they are clear; stuck marbles recover; tube tops 
   const t = make({ ...GUT, slope: 0 }, (q) => q.straight(60)), w = new World(t, 2); w.tick = 5; for (const i of [0, 1]) { w.s[i * STRIDE + F.STATUS] = STATUS.RACING; w.s[i * STRIDE + F.SAFE] = 30; w.respawn(i); }
   w.s[STRIDE] += 0.05; let v = 0; for (let k = 0; k < 400; k++) { w.step(); v = Math.max(v, w.speed(0), w.speed(1)); } assert.ok(v < TUNE.respawnSpeed + 2, `thrown apart at ${v}`);
   const dip = make(BOARD, (q) => q.straight(20).straight(12, { slope: 20 }).straight(12, { slope: -20 }).straight(12, { slope: 5 }).straight(60)), d = new World(dip, 1); put(d, 0, over(dip, 0, 20), along(dip, 0, 20, 1)); for (let k = 0; k < 120 * 40; k++) d.step(); log('dip', d.s[F.PROG], d.s[F.FALLS]); assert.ok(d.s[F.PROG] > 90 || d.s[F.STATUS] === STATUS.FINISHED);
-  const tube = make({ ...GUT, left: 10, right: 10 }, (q) => q.straight(80)), u = new World(tube, 1), p = over(tube, 0, 40); put(u, 0, [p[0], p[1] + 7, p[2]], [0, 0, 0]); u.s[F.SAFE] = u.s[F.SEG] = 30; for (let k = 0; k < 250; k++) { u.step(); if (u.s[F.FALLS]) break; } assert.equal(u.s[F.FALLS], 1);
+  const tube = make({ ...GUT, left: 10, right: 10 }, (q) => q.straight(80)), u = new World(tube, 1), p = over(tube, 0, 40); put(u, 0, [p[0], p[1] + 7, p[2]], [0, 0, 0]); u.s[F.SAFE] = u.s[F.SEG] = 30; let lost = 0; for (let k = 0; k < 3000 && !u.s[F.FALLS]; k++) { u.step(); if (u.s[F.LOST] > 0) lost++; } assert.ok(lost > 60, 'rolling off a tube is a fall'); assert.equal(u.s[F.FALLS], 1, 'at rest on the ground: picked up');
+});
+
+test('reset: at any time, once a second at most, and tapping it gets nobody forward', () => {
+  const t = make(BOARD, (q) => q.straight(300)), w = new World(t, 1); put(w, 0, over(t, 0, 60), along(t, 0, 60, 10)); for (let k = 0; k < 60; k++) w.step(); const at = w.s[F.PROG];
+  w.inputs[0] = IN_RESET; let n = 0; for (let k = 0; k < 600; k++) { w.step(); n += w.events.filter((e) => e.type === 'respawn').length; w.events.length = 0; }
+  assert.equal(n, 5); assert.ok(w.s[F.PROG] < at + 12, `carried from ${at} to ${w.s[F.PROG]}`); assert.equal(w.s[F.TRY], 0);
+  // left and right together are the reset key, so they must never steer
+  const s = new World(t, 1); put(s, 0, over(t, 0, 60), along(t, 0, 60, 10)); s.s[F.AGAIN] = 9; s.inputs[0] = IN_RESET; for (let k = 0; k < 60; k++) s.step(); const c = new World(t, 1); put(c, 0, over(t, 0, 60), along(t, 0, 60, 10)); for (let k = 0; k < 60; k++) c.step(); assert.equal(s.s[0], c.s[0]);
+});
+
+test('off the track the land holds a marble up on every track, and bots reset themselves', () => {
+  for (const id of ['toybox', 'volcano', 'everest', 'sky']) { const t = getTrack(id)!, w = new World(t, 1), r = t.ribbons[0], e = r.n >> 1; put(w, 0, [r.P[3 * e] + 25, r.P[3 * e + 1] + 2, r.P[3 * e + 2]], [6, 0, 0]); w.s[F.SAFE] = 20; let off = 0;
+    for (let k = 0; k < 6000 && !w.s[F.FALLS]; k++) { w.step(); if (w.s[F.LOST] > 0) off++; assert.ok(w.s[1] > w.ground(w.s[0], w.s[2]) - 0.5, id + ' through the ground'); }
+    const b = new World(t, 1); put(b, 0, [r.P[3 * e] + 400, r.P[3 * e + 1] + 2, r.P[3 * e + 2]], [6, 0, 0]); b.s[F.SAFE] = 20; let k = 0; for (; k < 600 && !b.s[F.FALLS]; k++) { b.inputs[0] = botInput(b, 0, 0.5); b.step(); } assert.ok(b.s[F.FALLS] === 1 && k < 360, `${id}: bot took ${k} ticks`); }
 });
 
 test('finish line counts for airborne marbles, once', () => {

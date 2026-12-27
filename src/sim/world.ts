@@ -1,6 +1,7 @@
 import type { Obstacle, Pad, Track, SimEvent, SimEventType, Ribbon } from '../types.ts';
 import type { SizeId } from '../types.ts';
-import { DT, EASE_STEPS, MARBLE_R, IN_BOOST, IN_BRAKE, IN_EASE, IN_HOP, IN_LEFT, IN_RIGHT, STATUS, TICK_RATE } from '../types.ts';
+import { DT, EASE_STEPS, MARBLE_R, IN_BOOST, IN_BRAKE, IN_EASE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, STATUS, TICK_RATE } from '../types.ts';
+import { groundHeight } from '../render/scenery.ts';
 import { TrackIndex } from '../track/query.ts';
 import { flipperAngle, flipperRate, pistonUp, trapOpen } from './motion.ts';
 
@@ -9,17 +10,18 @@ export const TUNE = {
   gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** speed of the hop (m/s, a third of a metre up) and the least time between two */ hop: 3.8, hopEvery: 0.6, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
   restitution: 0.22, bounceMin: 2.2, friction: 0.55, lateralDamp: 0.35, pivotDamp: 0.8,
   marbleRest: 0.85, marbleRestMin: 0.8, /** extra bump speed when marbles knock, eased in with impact */ marbleKick: 1.6, marbleFriction: 0.08, pegRest: 0.45, bumperSpeed: 9,
-  shell: 0.18, fallDelay: 0.7, maxAir: 7, stuckTime: 3.0, stuckSpeed: 0.7, stallTime: 7, /** slipstream: pull (m/s2) towards a marble ahead, reach in metres */ draft: 3.2, draftReach: 9, /** the further behind the leader, the better a marble rolls: up to this many m/s2 */ catchUp: 0.6, catchFrom: 25, catchFull: 160, respawnSpeed: 4.5, ghostTime: 0.05, maxSpeed: 48,
+  shell: 0.18, fallDelay: 0.7, maxAir: 7, stuckTime: 3.0, stuckSpeed: 0.7, stallTime: 7, /** slipstream: pull (m/s2) towards a marble ahead, reach in metres */ draft: 3.2, draftReach: 9, /** the further behind the leader, the better a marble rolls: up to this many m/s2 */ catchUp: 0.6, catchFrom: 25, catchFull: 160, respawnSpeed: 4.5, ghostTime: 0.05, /** least time between two resets */ resetEvery: 1, /** off the track: what the ground takes off per second (m/s) */ dirt: 3, maxSpeed: 48,
 };
 /**
  * Doubles per marble in `s`: pos, vel, angular vel, then progress bookkeeping. This block IS the network state: everything that
  * influences the future lives here (plus tick, startTick and inputs), so load() + the same inputs reproduces a run exactly.
  * AIR: seconds since the last surface contact (0 = rolling). LOST: seconds since falling off. HIGH: progress high-water mark,
  * STALL: seconds without real gain on HIGH, TRY: respawns in a row without getting anywhere (decays with progress).
- * HOP: seconds until the next hop is allowed; held above 0 while the key stays down.
+ * HOP: seconds until the next hop is allowed; held above 0 while the key stays down. AGAIN: seconds until the next reset is allowed.
+ * Off the track (LOST > 0) nothing puts a marble back except the reset key, coming to rest, or falling out of the world: until then any track it touches takes it in again.
  */
-export const F = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, WX: 6, WY: 7, WZ: 8, PROG: 9, SAFE: 10, AIR: 11, LOST: 12, BOOST: 13, GHOST: 14, STUCK: 15, STATUS: 16, FINISH: 17, FALLS: 18, SEG: 19, HIGH: 20, STALL: 21, TRY: 22, HOP: 23 } as const;
-export const STRIDE = 24;
+export const F = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, WX: 6, WY: 7, WZ: 8, PROG: 9, SAFE: 10, AIR: 11, LOST: 12, BOOST: 13, GHOST: 14, STUCK: 15, STATUS: 16, FINISH: 17, FALLS: 18, SEG: 19, HIGH: 20, STALL: 21, TRY: 22, HOP: 23, AGAIN: 24 } as const;
+export const STRIDE = 25;
 const Rm = MARBLE_R, sqrt = Math.sqrt;
 /** Side push (m/s2) for a setting of the host's slider: 0 at 0, TUNE.steer at the default 0.5, three times that at 1. */
 export const steerForce = (x: number) => Math.round(TUNE.steer * 3 * Math.max(0, Math.min(1, x)) ** 1.585 * 1000) / 1000;
@@ -33,7 +35,7 @@ export const SIZES: Record<SizeId, { r: number; m: number; turn: number; hop: nu
 export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large'];
 const R_MAX = 0.6;
 /** Per-track tables shared by all worlds on the same index: where to put a marble back, finish planes, obstacle reach. */
-interface Prep { /** per ribbon: true derivative of the centre line at each sample (loops drift sideways, so T is not it) */ dP: Float32Array[]; spot: Int32Array; finish: Float64Array; finishSeg: Int32Array; obs: Float64Array; /** obstacles within reach of each 6 m column of the map */ obsCells: Map<number, Int32Array>; /** per segment: the patches lying on it, and the trapdoors among them (null = none) */ pads: (Int32Array | null)[]; traps: (Pad[] | null)[] }
+interface Prep { /** per ribbon: true derivative of the centre line at each sample (loops drift sideways, so T is not it) */ dP: Float32Array[]; spot: Int32Array; finish: Float64Array; finishSeg: Int32Array; obs: Float64Array; /** obstacles within reach of each 6 m column of the map */ obsCells: Map<number, Int32Array>; /** per segment: the patches lying on it, and the trapdoors among them (null = none) */ pads: (Int32Array | null)[]; traps: (Pad[] | null)[]; ground: (x: number, z: number) => number }
 const PREP = new WeakMap<TrackIndex, Prep>();
 
 /**
@@ -79,6 +81,13 @@ export class World {
     if (!this.emitEvents) return; const o = i * STRIDE, s = this.s;
     this.events.push({ type, tick: this.tick, i, j, strength, x: s[o], y: s[o + 1], z: s[o + 2] });
   }
+  /** Height of the land under a point, -Infinity or far below where there is none. */
+  ground(x: number, z: number) { return this.prep.ground(x, z); }
+  /** Off the track for a while and not about to land on any: what bots go by to reset. */
+  hopeless(i: number): boolean {
+    const s = this.s, o = i * STRIDE; if (s[o + F.AIR] > TUNE.maxAir || s[o + F.LOST] > 2.6) return true;
+    return s[o + F.LOST] >= TUNE.fallDelay && flight(this.track, this.index, s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], this.track.length + PAST, -1, 3) < 0;
+  }
   speed(i: number) { const o = i * STRIDE + F.VX, s = this.s, x = s[o], y = s[o + 1], z = s[o + 2]; return sqrt(x * x + y * y + z * z); }
 
   step() {
@@ -108,7 +117,7 @@ export class World {
     let vx = s[o + 3], vy = s[o + 4], vz = s[o + 5]; const sp = sqrt(vx * vx + vy * vy + vz * vz);
     if (inp) {
       const h = sqrt(vx * vx + vz * vz), seg = s[o + F.SEG], r = this.track.ribbons[this.index.segRibbon[seg]], k = 3 * this.index.segI[seg], T = r.T;
-      if (inp & (IN_LEFT | IN_RIGHT)) {
+      if (inp & IN_RESET && (inp & IN_RESET) !== IN_RESET) {
         // heading: along travel, or along the ribbon when nearly stopped
         let fx = vx / h, fz = vz / h; if (h <= 1.5) { const l = sqrt(T[k] * T[k] + T[k + 2] * T[k + 2]) || 1; fx = T[k] / l; fz = T[k + 2] / l; }
         const d = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn * (g ? 1 : TUNE.airSteer) * DT;
@@ -411,11 +420,11 @@ export class World {
     const s = this.s, o = i * STRIDE; if (s[o + F.GHOST] > 0) s[o + F.GHOST] = Math.max(0, s[o + F.GHOST] - DT);
     if (s[o + F.STATUS] === STATUS.FINISHED) { if (s[o + 1] < this.track.killY || s[o + F.AIR] > TUNE.maxAir) this.setAt(i, this.prep.finishSeg[0] - 4 - 2 * (i % 5)); return; }
     if (this.crossed(i)) { s[o + F.PROG] = this.track.length; this.finish(i); return; }
-    if (s[o + F.LOST] > 0) { s[o + F.LOST] += DT; if (s[o + F.LOST] >= TUNE.fallDelay) {
-        // still on its way to something after all (knocked about in the air, or steered)? then let it land
-        if (s[o + 1] > this.track.killY && s[o + F.AIR] < TUNE.maxAir && flight(this.track, this.index, s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], this.track.length + PAST, -1, 3) >= 0) { if (s[o + F.LOST] > 2.6) this.respawn(i); return; }
-        this.respawn(i);
-      } return; }
+    if (s[o + F.AGAIN] > 0) s[o + F.AGAIN] = Math.max(0, s[o + F.AGAIN] - DT); else if ((this.inputs[i] & IN_RESET) === IN_RESET) { this.respawn(i); return; }
+    if (s[o + F.LOST] > 0) {
+      s[o + F.LOST] += DT; if (this.speed(i) < TUNE.stuckSpeed) s[o + F.STUCK] += DT; else s[o + F.STUCK] = 0;
+      if (s[o + 1] < this.track.killY || s[o + F.STUCK] > TUNE.stuckTime || !this.land(i)) this.respawn(i); return;
+    }
     const air = s[o + F.AIR];
     if (air > 0.25 && (s[o + 1] < this.track.killY || air > TUNE.maxAir || ((this.tick + i) % 12 === 0 &&
       flight(this.track, this.index, s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], this.track.length + PAST) < 0))) { this.lose(i); return; }
@@ -424,6 +433,13 @@ export class World {
     if (up < -30) s[o + F.HIGH] = p; else if (up > 2) { s[o + F.TRY] = Math.max(0, s[o + F.TRY] - Math.min(up, 20) / 40); s[o + F.HIGH] = p; s[o + F.STALL] = Math.max(0, s[o + F.STALL] - 1); }
     else { s[o + F.STALL] += up < -10 ? 3 * DT : DT; if (s[o + F.STALL] > 2 && s[o + F.BOOST] < 0.5) s[o + F.BOOST] = 0.5; if (s[o + F.STALL] > TUNE.stallTime) { this.respawn(i, true); return; } }
     if (this.speed(i) < TUNE.stuckSpeed) { s[o + F.STUCK] += DT; if (s[o + F.STUCK] > 0.6 && s[o + F.BOOST] < 0.5) s[o + F.BOOST] = 0.5; if (s[o + F.STUCK] > TUNE.stuckTime) this.respawn(i, true); } else if (s[o + F.STUCK] > 0) s[o + F.STUCK] = Math.max(0, s[o + F.STUCK] - DT * 0.5);
+  }
+  /** Off the track the land is solid: bounce, then roll downhill, perhaps onto a lower stretch. False if the marble is deep inside it. */
+  private land(i: number): boolean {
+    const s = this.s, o = i * STRIDE, G = this.prep.ground, x = s[o], z = s[o + 2], R = this.rad[i], y = G(x, z), under = y + R - s[o + 1]; if (under <= 0 || s[o + F.AIR] === 0) return true; if (under > 4) return false;
+    const e = 0.5, gx = (G(x - e, z) - G(x + e, z)) / (2 * e), gz = (G(x, z - e) - G(x, z + e)) / (2 * e), l = 1 / sqrt(gx * gx + gz * gz + 1);
+    const hit = this.contact(i, gx * l, l, gz * l, under * l, 0.4, 0.3), sp = this.speed(i); if (hit > 3) this.ev('land', i, -1, hit);
+    const m = Math.max(0, 1 - (TUNE.dirt * DT) / Math.max(sp, 1e-6)); s[o + 3] *= m; s[o + 4] *= m; s[o + 5] *= m; return true;
   }
   /** Did the marble pass through the finish gate this tick, on the ground or flying? */
   private crossed(i: number): boolean {
@@ -435,17 +451,17 @@ export class World {
     }
     return false;
   }
-  /** Back onto the track a little before the last safe spot, with a W-boost allowance. ahead: skip past whatever is holding it up. */
+  /** Back onto the track a little before the last safe spot, with a W-boost allowance. ahead: skip past whatever is holding it up. Quick resets do not count as tries, or tapping the key would carry a marble forward. */
   respawn(i: number, ahead = false) {
-    const s = this.s, o = i * STRIDE, ix = this.index, tr = s[o + F.TRY]; let g = this.prep.spot[s[o + F.SAFE]];
-    if (ahead || tr >= 1.5) { // the usual spot is not working out
+    const s = this.s, o = i * STRIDE, ix = this.index, tr = s[o + F.TRY], real = ahead || s[o + F.LOST] >= TUNE.fallDelay || s[o + F.AIR] > TUNE.maxAir; let g = this.prep.spot[s[o + F.SAFE]];
+    if (ahead || (real && tr >= 1.5)) { // the usual spot is not working out
       const r0 = this.track.ribbons[ix.segRibbon[g]], at = r0.prog[ix.segI[g]], high = s[o + F.HIGH], want = (high > at && high < at + 60 ? high : at) + 10 + 14 * Math.floor(tr); let e = ix.segI[g], r = r0;
       if (want < r.prog[r.n - 1]) while (e < r.n - 2 && r.prog[e] < want) e++;
       else for (const c of this.track.ribbons) if (c.prog[0] <= want + 25 && c.prog[c.n - 1] > want) { r = c; e = 0; while (e < r.n - 2 && r.prog[e] < want) e++; break; }
       if (r.prog[e] < this.track.length - 3) g = this.prep.spot[Math.min(ix.base[r.id] + r.n - 2, ix.base[r.id] + e + BACK)];
     }
     this.setAt(i, g);
-    s[o + F.PROG] = s[o + F.HIGH] = this.track.ribbons[ix.segRibbon[g]].prog[ix.segI[g]]; s[o + F.SAFE] = g; s[o + F.LOST] = 0; s[o + F.STUCK] = 0; s[o + F.STALL] = 0; s[o + F.TRY] = tr + 1;
+    s[o + F.PROG] = s[o + F.HIGH] = this.track.ribbons[ix.segRibbon[g]].prog[ix.segI[g]]; s[o + F.SAFE] = g; s[o + F.LOST] = 0; s[o + F.STUCK] = 0; s[o + F.STALL] = 0; s[o + F.TRY] = tr + (real ? 1 : 0); s[o + F.AGAIN] = TUNE.resetEvery;
     s[o + F.BOOST] = TUNE.boostTime; s[o + F.STATUS] = STATUS.RACING; s[o + F.FALLS]++;
     this.ev('respawn', i, -1, 1);
   }
@@ -538,5 +554,5 @@ function prepare(track: Track, ix: TrackIndex): Prep {
       spot[base + i] = ix.base[rr.id] + Math.min(rr.n - 2, k);
     }
   }
-  return { dP, spot, finish: Float64Array.from(finish), finishSeg: Int32Array.from(finishSeg), obs, obsCells, pads, traps };
+  return { dP, spot, finish: Float64Array.from(finish), finishSeg: Int32Array.from(finishSeg), obs, obsCells, pads, traps, ground: groundHeight(track, track.theme) };
 }

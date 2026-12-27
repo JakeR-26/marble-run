@@ -2,8 +2,8 @@
 
 Browser party game. Up to 12 players, each a customisable marble, race down a marble run. Gravity and the course do
 nearly all the work: A/D nudge very slightly, S brakes very slightly, W does something only just after a respawn (a short
-boost so it is not a dead start). Carry too much speed into an open turn and you go over the edge; you fall, then get put
-back on the track. Some edges are worth leaving on purpose: you land on a lower part of the run.
+boost so it is not a dead start). Carry too much speed into an open turn and you go over the edge and keep
+falling until lower track catches you or you press R to go back. Some edges are worth leaving on purpose: you land on a lower part of the run.
 
 Ships as ONE static `index.html` (no server of ours). Multiplayer is WebRTC, star topology: the player who made the room
 simulates and everybody else predicts. Must hold 30+ fps with browser hardware acceleration OFF on an ordinary laptop, where WebGL is either a slow
@@ -55,3 +55,8 @@ Game title: MARBLE RUN.
 
 ## Touch controls
 `src/ui/joystick.ts`: the stick appears under the thumb in the lower left of the screen. Inputs stay one byte: the top three bits (`IN_EASE`) hold back part of the steering in eighths, so keys and bots, which leave them at 0, always steer fully. Down slows, up is the boost after a fall, hop is a separate button.
+
+## Falling and resetting
+- `F.LOST` counts the time off the track. Any track touched ends it, however far ahead. The land is solid too (`World.land()`, from `groundHeight`), so a marble may roll down a hillside onto a lower stretch.
+- What puts a marble back: the reset key (`IN_RESET`, which is left and right at once, so the UI must never send both as steering), three seconds at rest, or `killY`. Quick resets do not raise `F.TRY`, otherwise tapping the key would carry a marble forward. Bots press reset themselves once `World.hopeless()`.
+- `MatchState.places`: per race, slot -> place, negative = did not finish, 0 = not in it. The final screen shows it.

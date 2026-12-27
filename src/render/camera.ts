@@ -121,13 +121,10 @@ export class ChaseCam {
 
     // ---- falling: off the track for good, or finished and rolled off the end
     const grounded = world.grounded[i] === 1; if (grounded || cut) this.groundY = py;
-    const falling = st === STATUS.FALLING || s[o + F.LOST] > 0 || (st === STATUS.FINISHED && py < this.groundY - 3);
+    const lost = st === STATUS.FALLING || s[o + F.LOST] > 0; // may still come down on something: stay above and behind, looking where it is going
+    const falling = lost || (st === STATUS.FINISHED && py < this.groundY - 3);
     this.fall += ((falling ? 1 : 0) - this.fall) * ease(0.16);
-    const airborne = !falling && !grounded && s[o + F.AIR] > 0.12; this.air += ((airborne ? 1 : 0) - this.air) * ease(airborne ? 0.25 : 0.4);
-
-    const back = falling && st !== STATUS.FINISHED && s[o + F.SAFE] >= 0;
-    const safe = back ? s[o + F.SAFE] : seg, spot = (world as unknown as { prep?: { spot?: ArrayLike<number> } }).prep?.spot?.[safe] ?? safe; // where the sim respawns; just a good guess is enough
-    const home = t.ribbons[world.index.segRibbon[spot]], re = world.index.segI[spot];
+    const airborne = lost || (!falling && !grounded && s[o + F.AIR] > 0.12); this.air += ((airborne ? 1 : 0) - this.air) * ease(airborne ? 0.25 : 0.4);
 
     // ---- teleport (respawn, or a big network correction): glide there if near, else cut
     const jump = Math.hypot(px - this.last[0], py - this.last[1], pz - this.last[2]); this.last[0] = px; this.last[1] = py; this.last[2] = pz;
@@ -143,22 +140,20 @@ export class ChaseCam {
     } else {
       // the eye hangs on a softly tracked anchor; the gaze follows the marble itself more closely
       this.follow(this.focus, px, py, pz, vx, vy, vz, 16, 14, 1, dt);
-      if (falling) {
+      if (falling && !lost) {
         const d = Math.exp(-dt / 0.22), a = this.anchor, v = this.vel; for (let k = 0; k < 3; k += 2) { a[k] += v[k] * dt * 0.6; v[k] *= d; }
-        // the sim will put the marble back a little before its last safe spot: be there first, still watching it drop
-        if (back) { const w = 1 - Math.exp((-dt / 0.2) * ss((s[o + F.LOST] - 0.25) / 0.45)); for (let k = 0; k < 3; k++) a[k] += (home.P[3 * re + k] + home.U[3 * re + k] * 0.75 - a[k]) * w; }
       }
-      else this.follow(this.anchor, px, py, pz, vx, vy, vz, 14, this.air > 0.02 ? 9 - 5 * this.air : 9, 1 - 0.75 * this.air, dt);
+      else this.follow(this.anchor, px, py, pz, vx, vy, vz, 14, 9 - 5 * this.air + 3 * this.fall, 1 - 0.75 * this.air + 0.4 * this.fall, dt);
     }
 
     // ---- heading: the track a bit ahead leads, velocity only leans on it; in the air velocity takes over
     const lead = 2 + sp * 0.36; let want = this.read(t, g, g.yaw, rib, at + lead);
     if (h > 3) { const dv = wrap(Math.atan2(vx, vz) - want), wv = grounded ? 0.22 * Math.min(1, (h - 3) / 8) : airborne ? 0.75 * Math.min(1, (h - 3) / 5) : 0; if (Math.abs(dv) < 1.9) want += clamp(dv, -1.1, 1.1) * wv; }
     const pit = r.T[3 * e + 1] < -0.95 && r.R[e] > 7 && !falling; if (pit && h > 2) want = Math.atan2(vx, vz);
+    if (lost) want = h > 2 ? Math.atan2(vx, vz) : this.yaw;
     if (st === STATUS.FINISHED && !falling) { this.orbit = Math.min(2.4, this.orbit + dt * 0.55 * ss(this.orbit + 0.15)); want += this.orbit; } else this.orbit = 0.02;
     if (cut) { this.yaw = want; this.yawV = 0; }
-    else if (back && s[o + F.LOST] > 0.35) { const x = wrap(g.yaw[home.id][re] - this.yaw); this.yaw = wrap(this.yaw + x * (1 - Math.exp(-dt / 0.2))); this.yawV = 0; }
-    else if (this.fall > 0.3 && falling) { const d = Math.exp(-dt / 0.15); this.yaw += this.yawV * 0.15 * (1 - d); this.yawV *= d; }
+    else if (this.fall > 0.3 && falling && !lost) { const d = Math.exp(-dt / 0.15); this.yaw += this.yawV * 0.15 * (1 - d); this.yawV *= d; }
     else { // critically damped, solved exactly over dt, with a speed limit
       const w = 6 - 1.5 * calm, x = wrap(this.yaw - want), q = Math.exp(-w * dt), b = this.yawV + w * x; let nx = (x + b * dt) * q; const lim = (2.4 - calm) * dt; this.yawV = (this.yawV - w * b * dt) * q;
       if (nx - x > lim) { nx = x + lim; this.yawV = Math.min(this.yawV, 2.4 - calm); } else if (nx - x < -lim) { nx = x - lim; this.yawV = Math.max(this.yawV, calm - 2.4); }
@@ -170,7 +165,7 @@ export class ChaseCam {
     const zoom = ss((sp - 6) / 26) * (1 - 0.5 * calm), k5 = ease(0.55);
     const rush = ss((sp - 24) / 16) * (1 - calm); this.shake += ((grounded ? rush : 0) - this.shake) * ease(0.2);
     this.fov += ((57 + 15 * zoom + 9 * rush) * (Math.PI / 180) - this.fov) * k5; this.held += ((this.hold ? 1 : 0) - this.held) * ease(this.hold ? 0.25 : 0.4); this.dist += (6.5 - 2.4 * this.held + 2.1 * zoom + 1.2 * this.air - this.dist) * k5;
-    this.slope += (clamp(this.read(t, g, g.slope, rib, at + sp * 0.12), -0.25, 0.85) - this.slope) * ease(0.3);
+    this.slope += (lost ? 0.25 - this.slope : clamp(this.read(t, g, g.slope, rib, at + sp * 0.12), -0.25, 0.85) - this.slope) * ease(0.3);
     this.go(t, g, rib, at + 4 + sp * 0.5); const q = t.ribbons[this.gr], io = Math.round(this.gf), openEdge = (inTurn > 0 ? q.railR[io] < 0.1 && q.aR[io] < 1.3 : q.railL[io] < 0.1 && q.aL[io] < 1.3) && Math.abs(inTurn) > 0.25 ? 1 : 0;
     this.open += (openEdge - this.open) * ease(0.6); // rise a little where there is something to see over the edge
     this.height += (2.35 + 2.4 * this.held + 0.5 * zoom + 1.1 * this.open + 1.4 * this.air - this.height) * ease(0.35);
@@ -197,7 +192,7 @@ export class ChaseCam {
     let ey = wishY + this.lift;
 
     // ---- tubes: ride along the axis behind the marble
-    let near = 1e9; for (let k = -D - 1; k <= 14; k++) { this.go(t, g, rib, at + k); if (g.tube[this.gr][Math.floor(this.gf)]) { const d = k > 5 ? k - 5 : 0; if (d < near) near = d; } }
+    let near = 1e9; if (!lost) for (let k = -D - 1; k <= 14; k++) { this.go(t, g, rib, at + k); if (g.tube[this.gr][Math.floor(this.gf)]) { const d = k > 5 ? k - 5 : 0; if (d < near) near = d; } }
     this.tubeW += ((near < 1e8 ? 1 - ss(near / 8) : 0) - this.tubeW) * ease(0.12);
     if (this.tubeW > 0.002) {
       this.go(t, g, rib, at - D * 0.8); const v = t.ribbons[this.gr], f = this.gf, a = Math.min(v.n - 2, Math.floor(f)), m = f - a, u = Math.min(v.R[a] + (v.R[a + 1] - v.R[a]) * m, 2.6), w = ss(this.tubeW), x = this.gx;
@@ -205,7 +200,7 @@ export class ChaseCam {
       ex += (c(0) - ex) * w; ey += (c(1) - ey) * w; ez += (c(2) - ez) * w;
     }
     // ---- loops: step aside to where the exit goes and watch the marble go round
-    let lw = 0, lp = this.loop; for (const l of g.loops) { const a = this.reach(t, g, rib, at, l.ribbon, l.i0), b = this.reach(t, g, rib, at, l.ribbon, l.i1), w = a > 1e8 ? 0 : a > 0 ? 1 - ss(a / 24) : b < 0 ? 1 - ss(-b / 28) : 1; if (w > lw) { lw = w; lp = this.loop = l; } }
+    let lw = 0, lp = this.loop; if (!lost) for (const l of g.loops) { const a = this.reach(t, g, rib, at, l.ribbon, l.i0), b = this.reach(t, g, rib, at, l.ribbon, l.i1), w = a > 1e8 ? 0 : a > 0 ? 1 - ss(a / 24) : b < 0 ? 1 - ss(-b / 28) : 1; if (w > lw) { lw = w; lp = this.loop = l; } }
     lw *= 1 - this.held; this.loopW += (lw - this.loopW) * ease(0.12);
     let fx = this.focus[0], fy = this.focus[1], fz = this.focus[2];
     if (lp && this.loopW > 0.002) {
@@ -215,6 +210,7 @@ export class ChaseCam {
       const ax = ex - fx, ay = ey - fy, az = ez - fz, bx = lp.c[0] + Math.sin(a) * R - fx, by = lp.c[1] - fy, bz = lp.c[2] + Math.cos(a) * R - fz, ha = Math.hypot(ax, az), hb = Math.hypot(bx, bz);
       const t0 = Math.atan2(ax, az), th = t0 + wrap(Math.atan2(bx, bz) - t0) * w, hr = ha + (hb - ha) * w; ex = fx + Math.sin(th) * hr; ez = fz + Math.cos(th) * hr; ey = fy + ay + (by - ay) * w;
     }
+    if (this.fall > 0.02) { const y = world.ground(ex, ez) + 1.6; if (ey < y) ey += (y - ey) * this.fall; }
     eye[0] = ex; eye[1] = ey; eye[2] = ez;
 
     // ---- gaze: marble in the lower third, turned a little into the bend; straight at it in falls and loops

@@ -11,7 +11,7 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 6;
+export const GAME_PROTOCOL = 7;
 export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
 
@@ -79,8 +79,8 @@ export const AWARDS = ['falls', 'shortcut', 'photo', 'margin', 'clean', 'knocks'
 export interface Award { kind: (typeof AWARDS)[number]; slot: number; name: string; value: number; race: number }
 export interface Winner { slot: number; name: string }
 /** What session.state also carries: the winner of every race so far, and after the last race a few awards. */
-export interface MatchState extends RoomState { won: Winner[]; awards: Award[] }
-export const matchOf = (s: RoomState): { won: Winner[]; awards: Award[] } => { const m = s as Partial<MatchState>; return { won: m.won ?? [], awards: m.awards ?? [] }; };
+export interface MatchState extends RoomState { won: Winner[]; awards: Award[]; /** for every race so far: slot -> place, negative if it did not get home, 0 if it was not in it */ places: number[][] }
+export const matchOf = (s: RoomState): Pick<MatchState, 'won' | 'awards' | 'places'> => { const m = s as Partial<MatchState>; return { won: m.won ?? [], awards: m.awards ?? [], places: m.places ?? [] }; };
 
 export const PHASES: readonly Phase[] = ['lobby', 'countdown', 'race', 'results'];
 
@@ -138,7 +138,7 @@ export function unpackRoom(d: Uint8Array, code: string): { state: MatchState; ra
   const rounds = voting ? int(v.rounds, 1, MAX_RACES, 1) : playlist.length, round = int(v.round, 1, rounds, 1), won: Winner[] = [], awards: Award[] = [];
   for (const w of list(v.won, MAX_RACES)) won.push({ slot: slot(w.slot), name: sanitizeName(w.name) });
   for (const a of list(v.awards, 6)) if (slot(a.slot) >= 0 && AWARDS.includes(a.kind as Award['kind'])) awards.push({ kind: a.kind as Award['kind'], slot: slot(a.slot), name: sanitizeName(a.name), value: int(a.value, 0, 1e6, 0), race: int(a.race, 0, rounds, 0) });
-  const state: MatchState = { phase: v.phase as Phase, code, playlist, voting, ballot, votes, knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards };
+  const state: MatchState = { phase: v.phase as Phase, code, playlist, voting, ballot, votes, knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
   let race: RaceInfo | null = null;
   const q = v.race as Record<string, unknown> | null;
   if (state.phase !== 'lobby') {
@@ -178,7 +178,7 @@ export const inputBits = (d: Uint8Array, back: number): number => d[7 + back] & 
 type Codec = { off: number; kind: 'pos' | 'vel' | 'spin' | 'prog' | 'seg' | 'byte' | 'timer' | 'exact' | 'f32' };
 const FIXED: Codec[] = [], SPARSE: Codec[] = [];
 // 'exact': rounding would move the respawn by a tick, which is a visible jump. All three are 0 while rolling.
-const KIND: Record<string, Codec['kind']> = { X: 'pos', Y: 'pos', Z: 'pos', VX: 'vel', VY: 'vel', VZ: 'vel', WX: 'spin', WY: 'spin', WZ: 'spin', PROG: 'prog', SAFE: 'seg', SEG: 'seg', HIGH: 'prog', AIR: 'exact', LOST: 'exact', BOOST: 'timer', GHOST: 'timer', STUCK: 'exact', STALL: 'timer', FINISH: 'f32', FALLS: 'byte' };
+const KIND: Record<string, Codec['kind']> = { X: 'pos', Y: 'pos', Z: 'pos', VX: 'vel', VY: 'vel', VZ: 'vel', WX: 'spin', WY: 'spin', WZ: 'spin', PROG: 'prog', SAFE: 'seg', SEG: 'seg', HIGH: 'prog', AIR: 'exact', LOST: 'exact', BOOST: 'timer', GHOST: 'timer', AGAIN: 'exact', STUCK: 'exact', STALL: 'timer', FINISH: 'f32', FALLS: 'byte' };
 {
   const named = new Set<number>();
   for (const [name, off] of Object.entries(F) as [string, number][]) {

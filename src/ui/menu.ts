@@ -8,10 +8,16 @@ export const cleanCode = (s: string) => s.toUpperCase().replace(/^.*#/, '').repl
 export const hashCode = () => { const c = cleanCode(decodeURIComponentSafe(location.hash)); return c.length >= 3 ? c : ''; };
 const decodeURIComponentSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return ''; } };
 
+/** Type a name; it is kept, and everybody told, on Enter or when the box is left. */
+export function nameBox(ctx: Ctx) {
+  const box = h('input', { type: 'text', maxLength: 16, value: ctx.name, autocomplete: 'off', spellcheck: false, on: {
+    change: () => { const n = cleanName(box.value) || ctx.name; box.value = n; if (n !== ctx.name) ctx.setProfile(n, ctx.look); }, keydown: (e: KeyboardEvent) => { if (e.key === 'Enter') box.blur(); } } });
+  return box;
+}
+
 export function menu(ctx: Ctx) {
   const ball = new Spinner(18.5);
-  const name = h('input', { id: 'mr-name', type: 'text', maxLength: 16, value: ctx.name, autocomplete: 'off', spellcheck: false, on: {
-    change: () => { const n = cleanName(name.value) || ctx.name; name.value = n; ctx.setProfile(n, ctx.look); }, keydown: (e: KeyboardEvent) => { if (e.key === 'Enter') name.blur(); } } });
+  const name = nameBox(ctx);
   const code = h('input.code', { id: 'mr-code', type: 'text', maxLength: 60, autocomplete: 'off', spellcheck: false, placeholder: 'ROOM CODE', attr: { autocapitalize: 'characters', 'aria-label': 'Room code' }, on: { input: () => { const c = cleanCode(code.value); if (c !== code.value) code.value = c; } } });
   const join = h('form.join', { on: { submit: (e: Event) => { e.preventDefault(); name.blur(); const c = cleanCode(code.value); if (c.length < 3) { code.focus(); ctx.toast('Pop your friend\u2019s room code in first'); ctx.hooks.sound?.('error'); return; } ctx.join(c); } } },
     code, h('button.btn.white', { type: 'submit' }, h('span', null, 'Join')));

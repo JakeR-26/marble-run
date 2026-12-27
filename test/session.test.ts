@@ -91,9 +91,9 @@ test('12 people, one-way latency 40-150 ms, 30 ms jitter, 5 % loss: same results
   const pose = new Float32Array(10), last = g.all.map(() => [0, 0, 0]); let worst = 0; const steps: number[] = [];
   g.run(60000, () => { if (g.frame % 4 === 0) g.all.forEach((p, i) => { if (!p.s.world || p.s.state.phase !== 'race') return; p.s.pose(p.s.mySlot, pose); const l = last[i], o = p.s.mySlot * STRIDE, v = p.s.world.speed(p.s.mySlot), d = Math.hypot(pose[0] - l[0], pose[1] - l[1], pose[2] - l[2]); if (i && l[0] && p.s.world.s[o + F.GHOST] === 0) { steps.push(Math.abs(d - v / 60)); worst = Math.max(worst, d - v / 60); } l[0] = pose[0]; l[1] = pose[1]; l[2] = pose[2]; }); return g.host.state.phase === 'results'; });
   const seconds = (g.net.now - 2000) / 1000;
-  g.phase('results'); g.run(1500);
+  g.phase('results'); const end = g.host.world!.tick; g.run(1500);
   const r = g.host.state.results; assert.equal(r.length, 12); assert.ok(r.some((x) => x.time > 0));
-  for (const p of g.all) { assert.deepEqual(p.s.state.results, r); noDuplicates(p); assert.equal(p.events.filter((e) => e.type === 'go').length, 1); assert.equal(p.events.filter((e) => e.type === 'finish').length, r.filter((x) => x.time >= 0).length); }
+  for (const p of g.all) { assert.deepEqual(p.s.state.results, r); noDuplicates(p); assert.equal(p.events.filter((e) => e.type === 'go').length, 1); assert.equal(p.events.filter((e) => e.type === 'finish' && e.tick <= end).length, r.filter((x) => x.time >= 0).length); }
   const mbit = (g.net.bytes + g.net.packets * 90) * 8 / seconds / 1e6;
   console.log(`  host upload ${mbit.toFixed(2)} Mbit/s incl. overhead, biggest unreliable packet ${g.net.biggest} B; shown per-frame step differs from speed: mean ${mean(steps).toFixed(4)} m, p99 ${pct(steps, 0.99).toFixed(3)}, worst ${worst.toFixed(2)}`);
   assert.ok(mbit < 2.5 && g.net.biggest < 700);

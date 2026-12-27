@@ -1,3 +1,4 @@
+import { nameBox } from './menu.ts';
 import type { FinishId, HatId, MarbleLook, PatternId, SizeId, TrailId } from '../types.ts';
 import { DEFAULT_LOOK, FINISHES, HATS, PATTERNS, SIZES, TRAILS, randomLook } from '../render/skins.ts';
 import type { Item } from '../render/skins.ts';
@@ -70,11 +71,11 @@ export function customise(ctx: Ctx, done: () => void) {
   const sec = (t: string, ...k: Node[]) => h('section', null, h('h3', null, t), ...k);
   const pages: Record<Tab, HTMLElement> = { marble: h('div', null, sec('Size', sizes.root), sec('Colours', parts.root, paints.root)), pattern: groups.pattern.root, finish: groups.finish.root, hat: groups.hat.root, trail: groups.trail.root };
   const tabs = radios('What to change', 'tabs', TABS.map((t) => ({ ...t })), (id) => { tab = id as Tab; trying = null; sheet.scrollTop = 0; paint(); });
-  const purse = h('p.purse'), sheet = h('div.sheet', null, ...TABS.map((t) => pages[t.id]));
+  const name = nameBox(ctx), purse = h('p.purse'), sheet = h('div.sheet', null, ...TABS.map((t) => pages[t.id]));
   const buyName = h('b'), buyNote = h('small'), buy = button('Unlock', 'green', unlock), deal = h('div.deal', null, h('div', null, buyName, buyNote), buy);
   const root = h('section.screen.custom', { attr: { 'aria-label': 'Customise your marble' } },
     h('div.stage', null, h('h2', null, 'Your marble'), h('div.turntable', null, ball.el), h('p.hint', null, 'Drag to spin it'), button('Surprise me', 'white', () => { set({ ...randomLook(undefined, W.has), size: ctx.look.size }); })),
-    h('div.panel', null, h('div.shop', null, purse, tabs.root), sheet, h('div.foot', null, deal, button('Done', 'yellow big', () => { trying = null; done(); }, { 'data-snd': 'back' }))));
+    h('div.panel', null, h('div.shop', null, h('div.who', null, h('label.name', null, h('span', null, 'Name'), name), purse), tabs.root), sheet, h('div.foot', null, deal, button('Done', 'yellow big', () => { trying = null; done(); }, { 'data-snd': 'back' }))));
 
   /** Thumbnails show the current colours; only those of the open page, a few per frame so picking stays snappy. */
   function thumbs() {
@@ -93,5 +94,5 @@ export function customise(ctx: Ctx, done: () => void) {
     deal.hidden = !trying; if (trying) { const c = trying.item.cost!, short = c - n; text(buyName, trying.item.label); text(buyNote, short > 0 ? `${c} points. ${short} more to go, from online races` : `${c} of your ${n} points`); buy.disabled = short > 0; }
     thumbs();
   }
-  return { root, show() { trying = null; tab = 'marble'; paint(); ball.start(); sheet.scrollTop = 0; tabs.els[0].focus({ preventScroll: true }); }, hide() { ball.stop(); cancelAnimationFrame(timer); } };
+  return { root, show() { trying = null; name.value = ctx.name; tab = 'marble'; paint(); ball.start(); sheet.scrollTop = 0; tabs.els[0].focus({ preventScroll: true }); }, hide() { ball.stop(); cancelAnimationFrame(timer); } };
 }

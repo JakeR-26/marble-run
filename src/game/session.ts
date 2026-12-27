@@ -47,7 +47,7 @@ function advance(w: World, race: RaceInfo, bots: number) {
   for (let i = 0; i < N; i++) {
     const bit = 1 << i;
     if (!(race.mask & bit)) park(w, i);
-    else if (bots & bit && (k & 3) === 0) { const st = w.s[i * STRIDE + F.STATUS]; w.inputs[i] = st === STATUS.RACING ? botInput(w, i, race.skill[i]) : 0; }
+    else if (bots & bit && (k & 3) === 0) { const st = w.s[i * STRIDE + F.STATUS]; w.inputs[i] = st === STATUS.RACING || st === STATUS.FALLING ? botInput(w, i, race.skill[i]) : 0; }
   }
   w.step();
 }
@@ -88,7 +88,7 @@ abstract class Base implements SessionLike {
 
   constructor(net: Transport, o: SessionOptions) {
     this.net = net; this.rand = o.rand ?? Math.random; this.token = P.validToken(o.token) || savedToken();
-    this.state = { phase: 'lobby', code: net.code, playlist: trackIds().slice(0, 1), voting: false, ballot: [], votes: NO_VOTES, knockout: false, out: ALL_IN, cuts: 0, trackId: trackIds()[0] ?? '', bots: 6, steer: STEER_DEFAULT, rounds: 1, round: 1, players: [], results: [], won: [], awards: [] };
+    this.state = { phase: 'lobby', code: net.code, playlist: trackIds().slice(0, 1), voting: false, ballot: [], votes: NO_VOTES, knockout: false, out: ALL_IN, cuts: 0, trackId: trackIds()[0] ?? '', bots: 6, steer: STEER_DEFAULT, rounds: 1, round: 1, players: [], results: [], won: [], awards: [], places: [] };
   }
 
   raceTime(): number { return this.race && this.world ? (this.world.tick - 1 + this.alpha() - this.race.start) * DT : 0; }
@@ -262,7 +262,7 @@ class HostSession extends Base {
     const p = new Peer(id, slot); this.peers.set(id, p); this.guests.delete(id); this.bySlot[slot] = p; this.tokens[slot] = h.token;
     if (this.state.knockout && !lobby && !back && !heir && !this.state.out[slot]) this.state = { ...this.state, out: this.state.out.map((v, i) => (i === slot ? LATE : v)) };
     this.setPlayer(slot, { slot, name: this.unique(h.name, slot), look: h.look, bot: false, host: false, ready: false, points, ping: -1, connected: true });
-    if (!back) this.tally[slot] = new Tally(); if (this.world) this.world.inputs[slot] = 0;
+    if (!back) { this.tally[slot] = new Tally(); this.state = { ...this.state, places: this.state.places.map((r) => r.map((v, i) => (i === slot ? 0 : v))) }; } if (this.world) this.world.inputs[slot] = 0;
     if (this.state.phase === 'lobby') this.fillBots();
     this.welcome(p); this.patch({}, true);
   }
@@ -348,7 +348,8 @@ class HostSession extends Base {
         const place = (p: PlayerInfo) => results.find((r) => r.slot === p.slot)?.place ?? 99, low = players.filter((p) => race.mask & (1 << p.slot)).sort((a, b) => +a.connected - +b.connected || a.points - b.points || place(b) - place(a));
         low.slice(0, this.state.cuts).forEach((p, k) => (out[p.slot] = low.length - k));
       }
-      this.patch({ phase: 'results', results, out, ballot: this.state.voting && !last ? this.deal() : [], votes: NO_VOTES, won: [...this.state.won, { slot: first?.time >= 0 ? first.slot : -1, name: first?.time >= 0 ? first.name : 'Nobody' }], awards: last ? this.awards() : [], players }, true);
+      const places = new Array(N).fill(0); for (const r of results) places[r.slot] = r.time < 0 ? -r.place : r.place;
+      this.patch({ phase: 'results', results, places: [...this.state.places, places], out, ballot: this.state.voting && !last ? this.deal() : [], votes: NO_VOTES, won: [...this.state.won, { slot: first?.time >= 0 ? first.slot : -1, name: first?.time >= 0 ? first.name : 'Nobody' }], awards: last ? this.awards() : [], players }, true);
     } else if (this.finished !== was) this.patch({ results: this.results(false) }, true);
   }
 
@@ -431,9 +432,9 @@ class HostSession extends Base {
   /** Counts from the next race on. */
   override setSteer(v: number) { this.patch({ steer: P.unit(v, this.state.steer) }); }
   override setBots(n: number) { this.state = { ...this.state, bots: P.int(n, 0, N, this.state.bots) }; if (this.state.phase === 'lobby') this.fillBots(); this.patch({}); }
-  override start() { if (this.state.phase !== 'lobby') return; this.bank.clear(); this.wins = []; this.tally = this.tally.map(() => new Tally()); this.state = { ...this.state, won: [], awards: [], out: ALL_IN, players: this.state.players.map((p) => ({ ...p, points: 0 })) }; this.startRace(1); }
+  override start() { if (this.state.phase !== 'lobby') return; this.bank.clear(); this.wins = []; this.tally = this.tally.map(() => new Tally()); this.state = { ...this.state, won: [], awards: [], places: [], out: ALL_IN, players: this.state.players.map((p) => ({ ...p, points: 0 })) }; this.startRace(1); }
   override next() { if (this.state.phase !== 'results') return; if (this.state.round < this.state.rounds) this.startRace(this.state.round + 1); else this.toLobby(); }
-  override toLobby() { if (this.closed || this.state.phase === 'lobby') return; this.exit(); this.state = { ...this.state, phase: 'lobby' }; this.fillBots(); this.patch({ phase: 'lobby', out: ALL_IN, cuts: 0, round: 1, trackId: this.state.playlist[0], results: [], won: [], awards: [], ...(this.state.voting ? this.poll() : {}) }, true); }
+  override toLobby() { if (this.closed || this.state.phase === 'lobby') return; this.exit(); this.state = { ...this.state, phase: 'lobby' }; this.fillBots(); this.patch({ phase: 'lobby', out: ALL_IN, cuts: 0, round: 1, trackId: this.state.playlist[0], results: [], won: [], awards: [], places: [], ...(this.state.voting ? this.poll() : {}) }, true); }
   override kick(slot: number) {
     const info = this.player(slot); if (!info || slot === 0 || this.closed) return;
     const p = this.bySlot[slot];

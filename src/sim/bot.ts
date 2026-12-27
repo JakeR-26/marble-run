@@ -1,5 +1,5 @@
 import { World, STRIDE, F, TUNE } from './world.ts';
-import { IN_BOOST, IN_BRAKE, IN_LEFT, IN_RIGHT, STATUS } from '../types.ts';
+import { IN_BOOST, IN_BRAKE, IN_LEFT, IN_RESET, IN_RIGHT, STATUS } from '../types.ts';
 
 /** Repeatable 0..1 noise from two small integers. */
 const noise = (a: number, b: number) => { let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 7, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
@@ -10,7 +10,8 @@ const noise = (a: number, b: number) => { let h = Math.imul(a + 1, 0x9e3779b1) ^
  * open bend can be taken (well or badly, by skill) and now and then simply goes for it.
  */
 export function botInput(w: World, i: number, skill: number): number {
-  const s = w.s, o = i * STRIDE, st = s[o + F.STATUS]; if (st !== STATUS.RACING) return 0;
+  const s = w.s, o = i * STRIDE, st = s[o + F.STATUS]; if (st !== STATUS.RACING && st !== STATUS.FALLING) return 0;
+  if (s[o + F.LOST] > 0 || s[o + F.AIR] > TUNE.maxAir) return w.hopeless(i) ? IN_RESET : 0;
   const seg = s[o + F.SEG], r = w.track.ribbons[w.index.segRibbon[seg]], e = w.index.segI[seg], a = 3 * e, last = r.n - 1, sp = w.speed(i), T = r.T, N = r.N, U = r.U, P = r.P;
   const mood = noise(i, r.id * 16 + (s[o + F.FALLS] & 15)), daring = mood > 0.93 - 0.08 * (1 - skill) && s[o + F.TRY] < 1; // a different idea on every stretch
   let bits = s[o + F.BOOST] > 0 && s[o + F.AIR] < 0.5 && sp < TUNE.boostMaxSpeed ? IN_BOOST : 0;
