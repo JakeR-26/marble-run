@@ -13,6 +13,7 @@ for (const id of process.argv.slice(2)) {
       const to = land < 0 ? null : track.ribbons[ix.segRibbon[land]]; all.push({ from: `${r.name}@${r.S[e] | 0}${side < 0 ? 'L' : 'R'}`, gain: to ? to.prog[ix.segI[land]] - r.prog[e] : 0, to: to?.name ?? '', land: land >= 0 });
     }
   }
+  if (process.env.JSON) { console.log(JSON.stringify(all)); continue; }
   const ok = all.filter((x) => x.land), big = ok.filter((x) => x.gain > 30).sort((a, b) => b.gain - a.gain), n = (q: number) => `${((100 * q) / Math.max(1, all.length)).toFixed(0)}%`;
   if (process.env.BIG) { const m = new Map<string, [number, number, number]>(); for (const x of all) { const g = x.gain / track.length; if (g < +process.env.BIG) continue; const [, r, at, sd] = x.from.match(/(.*)@(\d+)(.)$/)!, k = `${r} ${sd} to ${x.to}`, q = m.get(k); if (q) { q[0] = Math.min(q[0], +at); q[1] = Math.max(q[1], +at); q[2]++; } else m.set(k, [+at, +at, 1]); } for (const [k, q] of m) console.log(`  ${id} ${k}: from ${q[0]} to ${q[1]} m, ${q[2]} exits`); }
   if (process.env.V) { const m = new Map<string, number[]>(); for (const x of all) { const k = x.from.replace(/@.*(.)$/, "$1"); let l = m.get(k); if (!l) m.set(k, (l = [])); l.push(x.gain > track.length * 0.35 ? 1 : 0); } for (const [k, l] of m) { const q = l.reduce((a, b) => a + b, 0) / l.length; if (q > 0.05) console.log(`  ${id} ${k}: ${(100 * q).toFixed(0)}% of ${l.length} exits skip over 35%`); } }

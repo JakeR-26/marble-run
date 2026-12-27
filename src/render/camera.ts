@@ -10,7 +10,7 @@ import { lookAt, mul, perspective } from './math.ts';
 interface Loop { ribbon: number; i0: number; i1: number; c: Vec3; r: number; yaw: number; side: number }
 interface Guide { yaw: Float32Array[]; slope: Float32Array[]; tube: Uint8Array[]; loopAt: Int16Array[]; loops: Loop[]; next: Int16Array; prev: Int16Array; /** gap in metres to the next ribbon */ gap: Float32Array; path: Float32Array /* x,y,z every 4 m of progress, heavily smoothed */; pn: number }
 /** Do the once-per-track sums ahead of time. */
-export const warmCamera = (t: Track) => { guideFor(t); };
+export const warmCamera = (t: Track) => { guideFor(t); viewsOf(t); };
 const guides = new WeakMap<Track, Guide>();
 
 const wrap = (a: number) => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
@@ -61,6 +61,28 @@ function guideFor(t: Track): Guide {
   guides.set(t, g); return g;
 }
 
+interface Glimpse { at: number; side: number; up: number }
+const glimpses = new WeakMap<Track, Glimpse[]>();
+/** The liveliest stretch in each quarter of the course, and from where it can be seen without another deck in the way. */
+function viewsOf(t: Track): Glimpse[] {
+  let v = glimpses.get(t); if (v) return v; v = []; const g = guideFor(t), n = g.pn, score = new Float32Array(n), near = (x: number, y: number, z: number) => { let b = 1e18, at = 0; for (let k = 0; k < n; k++) { const d = (g.path[3 * k] - x) ** 2 + (g.path[3 * k + 1] - y) ** 2 + (g.path[3 * k + 2] - z) ** 2; if (d < b) { b = d; at = k; } } return at; };
+  for (const o of t.obstacles) score[near(o.pos[0], o.pos[1], o.pos[2])]++; for (const l of g.loops) score[near(l.c[0], l.c[1], l.c[2])] += 7;
+  for (const p of t.pads) { const r = t.ribbons[p.ribbon], i = Math.min(r.n - 1, Math.round(p.s0)); score[near(r.P[3 * i], r.P[3 * i + 1], r.P[3 * i + 2])] += p.kind === 'cannon' ? 7 : 0.5; }
+  for (let k = 1; k < n; k++) if (g.path[3 * k - 2] - g.path[3 * k + 1] > 1.6) score[k] += 0.4;
+  const live = blur(blur(score, 5), 3), P: Vec3 = [0, 0, 0], E: Vec3 = [0, 0, 0];
+  for (let q = 0; q < 4; q++) {
+    const a = Math.floor(n * (0.07 + 0.23 * q)), b = Math.floor(n * (0.07 + 0.23 * q + 0.19)); let at = a; for (let k = a; k <= b; k++) if (live[k] > live[at]) at = k;
+    const i = clamp(at, 5, n - 6), dx = g.path[3 * i + 15] - g.path[3 * i - 15], dz = g.path[3 * i + 17] - g.path[3 * i - 13], l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l; let best = 1e9, pick: Glimpse = { at: at * 4, side: 16, up: 15 };
+    for (let k = 0; k < 3; k++) P[k] = g.path[3 * i + k];
+    for (const up of [15, 10, 22]) for (const side of [16, -16, 26, -26]) {
+      E[0] = P[0] - fx * 15 - fz * side; E[1] = P[1] + up; E[2] = P[2] - fz * 15 + fx * side; let bad = up === 15 ? 0 : 1; const L = Math.hypot(E[0] - P[0], E[1] - P[1], E[2] - P[2]);
+      for (const r of t.ribbons) for (let j = 0; j < r.n; j += 3) { const x = r.P[3 * j] - P[0], y = r.P[3 * j + 1] - P[1], z = r.P[3 * j + 2] - P[2], w = (x * (E[0] - P[0]) + y * (E[1] - P[1]) + z * (E[2] - P[2])) / (L * L); if (w < 0.3 || w > 1.25) continue; const d = Math.hypot(x - (E[0] - P[0]) * w, y - (E[1] - P[1]) * w, z - (E[2] - P[2]) * w); if (d < 8) bad += 8 - d; }
+      if (bad < best) { best = bad; pick = { at: at * 4, side, up }; }
+    }
+    v.push(pick);
+  }
+  glimpses.set(t, v); return v;
+}
 /** Height of segment g's surface over (x,z), or NaN if that column misses it. */
 function surfaceY(ix: TrackIndex, g: number, x: number, z: number, margin: number): number {
   const r = ix.track.ribbons[ix.segRibbon[g]], e = ix.segI[g], a = 3 * e, { P, T, N, U } = r, R = r.R[e];
@@ -279,6 +301,16 @@ export class ChaseCam {
     const c = -Math.cos(th), sd = Math.sin(th); e[0] = cx + fx * c * d - fz * sd * d; e[1] = cy + up; e[2] = cz + fz * c * d + fx * sd * d;
     const look = 6 * swing, gx = cx + fx * look - e[0], gy = cy + 0.4 - e[1], gz = cz + fz * look - e[2]; this.vyaw = Math.atan2(gx, gz); this.pitch = Math.atan2(gy, Math.hypot(gx, gz)); this.fov = 1.04; this.hand = 1; this.finish(undefined, 0, true);
     const p = this.from; p[0] = e[0]; p[1] = e[1]; p[2] = e[2]; this.fromYaw = this.vyaw; this.fromPitch = this.pitch; this.yaw = this.vyaw; this.cut = true; this.hand = 0;
+  }
+  /**
+   * Before the countdown: a few glimpses of the course in the order they will come, each gliding along one stretch where something goes on.
+   * Which stretches those are has nothing to do with shortcuts; those are for the players to find.
+   */
+  preview(t: number, track: Track, dur: number) {
+    const v = viewsOf(track), n = v.length, u = clamp(t / dur, 0, 0.9999) * n, k = Math.floor(u), g = guideFor(track), { at, side, up } = v[k], m = this.still ? 0.5 : u - k, e = this.eye, p = this.from, q = this.tgt;
+    this.path(g, at - 20, p); this.path(g, at + 20, q); const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l; this.path(g, at + (m - 0.5) * 44, p);
+    e[0] = p[0] - fx * 15 - fz * side; e[1] = p[1] + up; e[2] = p[2] - fz * 15 + fx * side; this.path(g, at + (m - 0.5) * 44 + 8, q);
+    const gx = q[0] - e[0], gy = q[1] - e[1], gz = q[2] - e[2]; this.vyaw = Math.atan2(gx, gz); this.pitch = Math.atan2(gy, Math.hypot(gx, gz)); this.fov = 1.05; this.hand = 1; this.finish(undefined, 0, true); this.yaw = this.vyaw; this.cut = true;
   }
   /**
    * Fly-over. Without `dur` it wanders down the whole course and starts over (menus). With `dur` it sweeps back up the

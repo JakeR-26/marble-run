@@ -140,3 +140,9 @@
 .kinds{flex-direction:column;gap:.3rem}.results.poll .side{justify-content:flex-start}.results.poll .prog{display:none}.card .foot .btn{padding-inline:.8rem;font-size:1.05rem}.mr .choice{min-height:4rem;gap:.5rem;padding:.25rem .5rem .25rem .25rem}.choice canvas:not(.mb){width:5.4rem;height:3.6rem}.choice .blurb{display:none}.choice .tx b{font-size:1rem}.fans,.fans .mb{height:1.7rem}.fans .mb{width:1.7rem}.side .ballot{padding:.5rem .6rem .6rem}.ballot header{flex-wrap:wrap;gap:0 .5rem}.lineup .ballot{overflow:visible;flex:none}
 }
 .clock small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.replay{box-sizing:border-box;border:solid var(--ink);border-width:3.6rem 0}
+.replay .rec{position:absolute;left:1.6rem;top:-2.7rem;color:#fff;font:400 1.6rem/1.1 MRDisplay,"Arial Black",sans-serif}
+.replay .cap{position:absolute;left:0;right:0;bottom:-2.65rem;text-align:center;color:#fff;font-size:1.25rem}.replay .cap b{color:var(--yel)}
+.mr .replay .btn{position:absolute;right:1.4rem;bottom:1.2rem}
+@media (max-width:760px){.replay .cap{font-size:1.05rem}}

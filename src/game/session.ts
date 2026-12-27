@@ -29,7 +29,7 @@ export function isActive(session: SessionLike, i: number): boolean {
 
 const NO_VOTES: number[] = new Array(MAX_PLAYERS).fill(-1), ALL_IN: number[] = new Array(MAX_PLAYERS).fill(0), LATE = 99;
 const N = MAX_PLAYERS, RATE = TICK_RATE / 1000; // ticks per ms
-const COUNTDOWN = 3.5 * TICK_RATE, LINGER = 2 * TICK_RATE, STRAGGLERS = 6 * TICK_RATE; // once all people are home: how long the bots get
+const COUNTDOWN = (P.PREVIEW + 3.5) * TICK_RATE, LINGER = 2 * TICK_RATE, STRAGGLERS = 6 * TICK_RATE; // once all people are home: how long the bots get
 const SNAP_EVERY = 4; // ticks, = 30 Hz
 const MAX_STALL = 500; // ms of simulation made up after a stall
 const RESIM_BUDGET = 40; // ticks per frame
@@ -88,7 +88,7 @@ abstract class Base implements SessionLike {
 
   constructor(net: Transport, o: SessionOptions) {
     this.net = net; this.rand = o.rand ?? Math.random; this.token = P.validToken(o.token) || savedToken();
-    this.state = { phase: 'lobby', code: net.code, playlist: trackIds().slice(0, 1), voting: false, ballot: [], votes: NO_VOTES, drawn: -1, knockout: false, out: ALL_IN, cuts: 0, trackId: trackIds()[0] ?? '', bots: 6, steer: STEER_DEFAULT, rounds: 1, round: 1, players: [], results: [], won: [], awards: [], places: [] };
+    this.state = { cut: null, phase: 'lobby', code: net.code, playlist: trackIds().slice(0, 1), voting: false, ballot: [], votes: NO_VOTES, drawn: -1, knockout: false, out: ALL_IN, cuts: 0, trackId: trackIds()[0] ?? '', bots: 6, steer: STEER_DEFAULT, rounds: 1, round: 1, players: [], results: [], won: [], awards: [], places: [] };
   }
 
   raceTime(): number { return this.race && this.world ? (this.world.tick - 1 + this.alpha() - this.race.start) * DT : 0; }
@@ -194,7 +194,7 @@ class HostSession extends Base {
   private botMask = 0; private raceId = 0; private tally = Array.from({ length: N }, () => new Tally()); private wins: Award[] = [];
   private dirty = false; private urgent = false; private roomAt = -1e9; private pingAt = 0; private snapTick = 0;
   private firstFinish = -1; private allDone = -1; private finished = 0;
-  private snap: Snapshot = P.newSnapshot();
+  private snap: Snapshot = P.newSnapshot(); private best: P.Cut | null = null;
   private bucket = new Bucket(5, 4);
   private hand: string[] = []; private raced: string[] = []; // the host's own line-up, also while voting is on; what was raced lately
   private koWish = P.KO_RACES; private field = N; // races the host wants in a knockout; how many started it
@@ -328,7 +328,7 @@ class HostSession extends Base {
     const w = this.build(race); if (!w) return;
     this.enter(race, w); this.snapTick = -SNAP_EVERY; this.firstFinish = this.allDone = -1; this.finished = 0; for (const p of this.peers.values()) p.resetInput();
     this.raced = [...this.raced, race.track].slice(-24);
-    this.patch({ phase: 'countdown', round, playlist: this.state.voting ? [...this.state.playlist.slice(0, round - 1), race.track] : this.state.playlist, trackId: race.track, results: [], cuts: ko ? P.koCuts(this.field, left.length, this.state.rounds - round) : 0, players: this.state.players.map((p) => ({ ...p, points: final && !this.state.out[p.slot] ? 0 : p.points, ready: p.bot || p.host })) }, true);
+    this.best = null; this.patch({ cut: null, phase: 'countdown', round, playlist: this.state.voting ? [...this.state.playlist.slice(0, round - 1), race.track] : this.state.playlist, trackId: race.track, results: [], cuts: ko ? P.koCuts(this.field, left.length, this.state.rounds - round) : 0, players: this.state.players.map((p) => ({ ...p, points: final && !this.state.out[p.slot] ? 0 : p.points, ready: p.bot || p.host })) }, true);
   }
   private results(all: boolean): RaceResult[] {
     const w = this.world!, list = this.state.players.filter((p) => this.race!.mask & (1 << p.slot) && (all || this.finished & (1 << p.slot)));
@@ -356,7 +356,7 @@ class HostSession extends Base {
         low.slice(0, this.state.cuts).forEach((p, k) => (out[p.slot] = low.length - k));
       }
       const places = new Array(N).fill(0); for (const r of results) places[r.slot] = r.time < 0 ? -r.place : r.place;
-      this.patch({ phase: 'results', results, places: [...this.state.places, places], out, ballot: this.state.voting && !last ? this.deal() : [], votes: NO_VOTES, drawn: -1, won: [...this.state.won, { slot: first?.time >= 0 ? first.slot : -1, name: first?.time >= 0 ? first.name : 'Nobody' }], awards: last ? this.awards() : [], players }, true);
+      this.patch({ phase: 'results', cut: this.best, results, places: [...this.state.places, places], out, ballot: this.state.voting && !last ? this.deal() : [], votes: NO_VOTES, drawn: -1, won: [...this.state.won, { slot: first?.time >= 0 ? first.slot : -1, name: first?.time >= 0 ? first.name : 'Nobody' }], awards: last ? this.awards() : [], players }, true);
     } else if (this.finished !== was) this.patch({ results: this.results(false) }, true);
   }
 
@@ -374,7 +374,7 @@ class HostSession extends Base {
   }
   private note(e: SimEvent, race: RaceInfo) {
     if (!(race.mask & (1 << e.i)) || this.state.phase !== 'race') return;
-    if (e.type === 'shortcut') { const t = this.tally[e.i]; if (e.strength > t.cut) { t.cut = e.strength; t.cutRace = this.state.round; } }
+    if (e.type === 'shortcut') { const t = this.tally[e.i]; if (e.strength > t.cut) { t.cut = e.strength; t.cutRace = this.state.round; } const p = this.player(e.i); if (p && !p.bot && e.strength >= P.bigCut(this.track!.length) && e.strength > (this.best?.metres ?? 0)) this.best = { slot: e.i, name: p.name, metres: Math.round(e.strength) }; }
     else if (e.type === 'hit' && e.strength > 1.5) { this.tally[e.i].knocks++; if (e.j >= 0) this.tally[e.j].knocks++; }
   }
 

@@ -1,4 +1,4 @@
-/** node tools/catalog.ts: finds every track file and writes registry.ts (factories) and catalog.ts (menu data, generated so menus never have to build 40 tracks). */
+/** node tools/catalog.ts: finds every track file and writes registry.ts (factories) and catalog.ts (menu data, generated so menus never have to build a track). */
 import { readdirSync, writeFileSync } from 'node:fs'; import type { ThemeId, Track } from '../src/types.ts';
 const dir = new URL('../src/track/tracks/', import.meta.url), skip = new Set(['index', 'demo', 'shortcuts', 'registry', 'catalog', 'parts']), THEMES: ThemeId[] = ['toybox', 'candy', 'volcano', 'sky', 'neon', 'snow', 'beach', 'castle', 'space', 'jungle'];
 const list: { t: Track; id: string }[] = []; for (const f of readdirSync(dir)) { const id = f.replace(/\.ts$/, ''); if (!f.endsWith('.ts') || skip.has(id)) continue; const m = await import(dir.href + f); if (typeof m[id] !== 'function') { console.log('no export', id); continue; } try { const t = m[id]() as Track; if (t.id !== id) throw new Error('id is ' + t.id); list.push({ t, id }); } catch (e) { console.log('SKIPPED', id, String(e)); } }

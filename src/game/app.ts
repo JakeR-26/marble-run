@@ -15,12 +15,15 @@ import { createUI } from '../ui/index.ts';
 import type { UIHooks } from '../ui/index.ts';
 import { cleanName } from '../ui/store.ts';
 import { createSession, indexOf, isActive, nextTrackId } from './session.ts';
+import type { MatchState } from './protocol.ts';
 import { Drama } from './drama.ts';
 import type { Callout } from './drama.ts';
 import { Ears } from './ears.ts';
 import { startTicker } from './ticker.ts';
 import type { RaceView } from '../ui/hud.ts';
 import { View } from './view.ts';
+import { PREVIEW, bigCut } from './protocol.ts';
+import { Recorder, Replay } from './replay.ts';
 
 const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP, KeyR: 256 }; // 256: reset, see step()
 const COUNT = 3.5; // seconds of countdown
@@ -44,7 +47,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
 
   const adopt = (t: Transport, vote = false) => {
     const s = (session = createSession(t, { name: ui.name, look: ui.look, vote })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
-    s.onChange = () => { if (s === session) { ui.sync(); } };
+    s.onChange = () => { if (s === session) { judge(s); ui.sync(); } }; replay = null; judged = false;
     s.onEvent = (e) => { if (s === session) onEvent(s, e); };
     s.onEmote = (slot, n) => { if (s === session) ui.emote(slot, n); };
     s.onClosed = (m) => { if (s === session) { session = null; ui.showError(m); } };
@@ -53,17 +56,27 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const connect = (p: Promise<Transport>) => {
     const id = ++attempt; p.then((t) => { if (id !== attempt) t.close(); else adopt(t, true); }, (e) => { if (id === attempt) ui.showError(e instanceof Error ? e.message : 'That did not work. Try again?'); });
   };
+  /** The race is over: is there a shortcut worth another look? Everybody watches it at their own pace, before their own results. */
+  const rec = new Recorder(); let replay: Replay | null = null, judged = false;
+  const cutOf = (s: SessionLike) => (s.state as MatchState).cut;
+  function judge(s: SessionLike) {
+    if (s.state.phase !== 'results') { judged = false; if (replay) { replay = null; cam.snap(); } return; }
+    if (judged) return; judged = true; const c = cutOf(s), clip = c && s.world === shown && !document.hidden ? rec.take(c.slot) : null; if (clip && s.world) { replay = new Replay(clip, s.world); cam.snap(); fx.clear(); }
+  }
+  const endReplay = () => { if (!replay) return; replay = null; cam.snap(); fx.clear(); ui.sync(); };
   const leave = () => { attempt++; const s = session; session = null; s?.leave(); fx.clear(); cam.snap(); ui.showMenu(); };
   const hooks: UIHooks = {
     playSolo() { attempt++; adopt(createLoopback()); }, host() { connect(createTransportHost()); }, join(code) { connect(createTransportClient(code)); }, cancelConnect() { attempt++; }, leave,
     profile(name, look) { session?.setName(name); session?.setLook(look); },
     settings(s) { sound.setVolume(s.volume); music = s.music; view.setQuality(s.quality); },
     session: () => session, touchInput(b) { const pressed = b & ~touch; touch = b; if (pressed & (IN_LEFT | IN_RIGHT) && session?.world && spectating(session)) cycle(session, pressed & IN_LEFT ? -1 : 1); }, sound(k) { sound.unlock(); sound.ui(k); },
+    replay: () => (replay && session ? cutOf(session) : null), skipReplay: endReplay,
   };
   let music = false;
   const ui = createUI(root, hooks);
 
   function onEvent(s: SessionLike, e: SimEvent) {
+    if (s.track && s.state.phase === 'race') rec.event(e, s.raceTime(), bigCut(s.track.length)); if (replay) return;
     ui.event(e); if (e.type !== 'finish' || e.i !== s.mySlot || !drama.myPlace) drama.event(e); const l = lookOf(s, e.i), dx = e.x - cam.eye[0], dy = e.y - cam.eye[1], dz = e.z - cam.eye[2], d = Math.hypot(dx, dy, dz);
     if (document.hidden && e.type !== 'go') return; // nobody is looking; effects would pile up until the tab comes back
     const eye = Math.max(0, watching), mineToo = e.i === eye || (e.type === 'hit' && e.j === eye);
@@ -110,7 +123,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const still = matchMedia('(prefers-reduced-motion: reduce)'), calls: Callout[] = [], ears = new Ears();
   const drama = new Drama((c) => { if (calls.length < 8) calls.push(c); }, (i) => { const n = session?.state.players.find((p) => p.slot === i)?.name; return n ? cleanName(n) : 'A stranger'; });
   function mask(s: SessionLike) { let m = 0; for (let i = 0; i < MAX_PLAYERS; i++) if (isActive(s, i)) m |= 1 << i; return m; }
-  function begin(w: World, t: Track) { shown = w; fx.clear(); cam.snap(); beep = 0; party = tow = 0; watching = -1; handsOff = 0; calls.length = 0; drama.reset(t); sound.tense(false); warmId = ''; jobs.length = 0; warmed.clear(); }
+  function begin(w: World, t: Track) { shown = w; rec.reset(); replay = null; fx.clear(); cam.snap(); beep = 0; party = tow = 0; watching = -1; handsOff = 0; calls.length = 0; drama.reset(t); sound.tense(false); warmId = ''; jobs.length = 0; warmed.clear(); }
 
   /** The next race's track, meshes and tables, one part every few frames while nobody is driving, so that the countdown starts without a hitch. */
   let warmId = '', jobAt = 0; const warmed = new Set<string>(), jobs: (() => void)[] = [], slow = [0, ''] as [number, string];
@@ -126,10 +139,10 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   let last = performance.now(), lastSim = last, followed = -1, followDist = 7;
   const follow = (i: number) => { followed = i; followDist = Math.min(9, Math.hypot(mine[0] - cam.eye[0], mine[1] - cam.eye[1], mine[2] - cam.eye[2])); };
   /** s = null: the bots behind the menu. */
-  function drawMarbles(w: World, s: SessionLike | null, lk: MarbleLook[], dt: number) {
+  function drawMarbles(w: World, s: { pose(i: number, out: Float32Array): void } | null, m: number, lk: MarbleLook[], dt: number) {
     seen.fill(0);
     for (let i = 0; i < w.n; i++) {
-      if (s) { if (!isActive(s, i)) continue; s.pose(i, pose); } else attract!.pose(i, pose); const x = pose[0] - cam.eye[0], y = pose[1] - cam.eye[1], z = pose[2] - cam.eye[2]; if (x * x + y * y + z * z > 62500) continue;
+      if (s) { if (!(m & (1 << i))) continue; s.pose(i, pose); } else attract!.pose(i, pose); const x = pose[0] - cam.eye[0], y = pose[1] - cam.eye[1], z = pose[2] - cam.eye[2]; if (x * x + y * y + z * z > 62500) continue;
       seen[i] = 1; spots[i * 3] = pose[0]; spots[i * 3 + 1] = pose[1]; spots[i * 3 + 2] = pose[2];
       const near = x * x + y * y + z * z < 8100, o = i * STRIDE, ghost = w.s[o + F.GHOST] > 0 && w.s[o + F.STATUS] === STATUS.RACING; let g: Float32Array | null = null;
       if (near) {
@@ -152,15 +165,18 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
     const w = s?.world ?? null, t = s?.track ?? null;
     if (s && w && t) {
       if (w !== shown) begin(w, t); // no trails or confetti from the last place
-      view.pace(gap, t0); view.setTrack(t); syncLooks(s); cam.aspect = innerWidth / (innerHeight || 1); const time = s.raceTime(), m = mask(s); drama.update(w, time, dt, m, s.mySlot); const i = target(s); s.pose(i, mine); cam.still = still.matches;
-      if (time < -0.9) { cam.lineup(time + COUNT, t, COUNT - 0.9); if (time > -3 && Math.ceil(-time) !== beep) sound.countdown((beep = Math.ceil(-time))); }
+      view.pace(gap, t0); view.setTrack(t); syncLooks(s); cam.aspect = innerWidth / (innerHeight || 1); const time = s.raceTime(), m = mask(s); if (s.state.phase === 'race' && time > 0) rec.push(s, w, time);
+      if (replay) { again(s, replay, t, dt, now); return; }
+      drama.update(w, time, dt, m, s.mySlot); const i = target(s); s.pose(i, mine); cam.still = still.matches;
+      if (time < -COUNT) cam.preview(time + COUNT + PREVIEW, t, PREVIEW);
+      else if (time < -0.9) { cam.lineup(time + COUNT, t, COUNT - 0.9); if (time > -3 && Math.ceil(-time) !== beep) sound.countdown((beep = Math.ceil(-time))); }
       else { if (time < 0 && beep !== 1) sound.countdown((beep = 1)); if (time > 0) beep = 0; cam.update(dt, mine, w, i); }
       follow(time < 0 ? -1 : i); if (time < 0) followDist = 3;
       const o = i * STRIDE, racing = w.s[o + F.STATUS] === STATUS.RACING, sp = Math.hypot(mine[7], mine[8], mine[9]), clock = time + w.startTick / 120; tow += ((racing && w.draft[i] ? 1 : 0) - tow) * (1 - Math.exp(-dt / (w.draft[i] ? 0.5 : 0.18)));
       if (!cam.still && racing && time > 0) fx.streaks(mine[0], mine[1], mine[2], mine[7], mine[8], mine[9], Math.max(0, Math.min(1, (sp - 20) / 14)), tow > 0.15 ? tow : 0, dt);
       if (party > 0) { party -= dt; if ((popT -= dt) < 0) { popT = 0.16; const a = s.mySlot; if (seen[a]) fx.confetti(spots[a * 3] + (Math.random() - 0.5) * 7, spots[a * 3 + 1], spots[a * 3 + 2] + (Math.random() - 0.5) * 7); } }
       sound.draft(tow > 0.1 && s.state.phase === 'race' ? tow : 0); if (time > 0) ears.update(w, i, clock, mine[0], mine[1], mine[2], dt, sound); sound.tense(drama.stretch && s.state.phase === 'race');
-      fx.update(dt); view.begin(cam, now / 1000); drawMarbles(w, s, looks, dt);
+      fx.update(dt); view.begin(cam, now / 1000); drawMarbles(w, s, m, looks, dt);
       const seg = w.s[i * STRIDE + F.SEG]; sound.roll(sp, w.grounded[i] === 1, seg >= 0 ? t.ribbons[w.index.segRibbon[seg]].style : 'main'); sound.music(music ? t.theme : null);
       view.end(t, clock, time, fx); hud.tow = tow; hud.time = time; hud.fps = view.fps; hud.watching = i; ui.frame(hud); if (ui.screen !== 'race') calls.length = 0;
       if (s.state.phase === 'results') { const next = nextTrackId(s.state), id = next && warmed.has(next) ? s.state.ballot.find((b) => !warmed.has(b)) : next; if (id) plan(id, 1500); work(now); } // the likely one first, then whatever else the vote may turn to
@@ -170,12 +186,18 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
       sound.tense(false); sound.draft(0); sound.belt(0);
       const a = attract; a.update(dt); cam.aspect = innerWidth / (innerHeight || 1); let lead = 0; { a.world.order(order); lead = order[Math.min(5, order.length - 1)]; } if (a.t < 0.05 || Math.floor(a.t / 12) !== Math.floor((a.t - dt) / 12)) star = lead;
       a.pose(star, mine); cam.update(dt, mine, a.world, star); follow(star); fx.update(dt); view.begin(cam, now / 1000);
-      drawMarbles(a.world, null, menuLooks, dt); view.end(a.track, a.world.tick / 120, a.t, fx); sound.music(music ? a.track.theme : null); sound.roll(0, false, 'main');
+      drawMarbles(a.world, null, 0, menuLooks, dt); view.end(a.track, a.world.tick / 120, a.t, fx); sound.music(music ? a.track.theme : null); sound.roll(0, false, 'main');
     } else { // lobby: get the next track's meshes ready
       plan(nextTrackId(s.state) ?? s.state.trackId, 200); if (jobs.length) work(now); else { syncLooks(s); view.stepSkins(); }
       sound.tense(false); sound.draft(0); sound.belt(0);
       sound.music(null);
     }
+  }
+  /** One frame of the replay, in place of the race. */
+  function again(s: SessionLike, r: Replay, t: Track, dt: number, now: number) {
+    r.update(dt); if (r.over) return endReplay(); const i = r.clip.slot; r.pose(i, mine); cam.still = still.matches; cam.update(dt, mine, r.world, i); follow(i);
+    sound.tense(false); sound.draft(0); sound.belt(0); sound.roll(Math.hypot(mine[7], mine[8], mine[9]), r.world.grounded[i] === 1, 'main'); sound.music(music ? t.theme : null);
+    fx.update(dt); view.begin(cam, now / 1000); drawMarbles(r.world, r, r.mask, looks, dt); view.end(t, r.clock, r.t, fx);
   }
   let star = 0, beep = 0; const order: number[] = []; const seen = new Uint8Array(MAX_PLAYERS), spots = new Float32Array(MAX_PLAYERS * 3);
   const hud: RaceView = { time: 0, fps: 60, watching: 0, drama, calls, vp: cam.viewProj, seen, spots, tow: 0 };
@@ -184,5 +206,5 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   // keeps a hidden or very slow tab simulating and talking to the others
   startTicker((now) => { if (session && (document.hidden || now - last > 100 || now - lastSim > 24)) step(session, now); });
   requestAnimationFrame(frame); ui.showMenu();
-  Object.assign(globalThis, { __mr: { view, cam, fx, sound, drama, slow, get session() { return session; }, ui, get attract() { return attract; } } }); // handy in the console
+  Object.assign(globalThis, { __mr: { view, cam, fx, sound, drama, slow, get session() { return session; }, ui, get attract() { return attract; }, get replay() { return replay; }, rec } }); // handy in the console
 }

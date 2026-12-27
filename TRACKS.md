@@ -74,3 +74,63 @@ short 48 to 63 s, medium 75 to 110, long 125 to 170, epic 185 to 260.
 | ruins | jungle | long | Please Do Not Touch | temple machinery: sliding blocks, collapsing floors, a race of two routes round a pyramid |
 | rapids | jungle | medium | White Water | a river: wide half-pipe, rocks, waterfalls, currents (belts) that pay if you read them |
 | expedition | jungle | epic | Are We There Yet | canopy to cave to river to temple, the grand tour |
+| dominoes | toybox | short | Domino Effect | rows of dominoes that rise and fall in a wave, on every kind of floor there is |
+| trainset | toybox | medium | Leaves On The Line | a train set: conveyor lines, points where three tracks swap over, a viaduct and a tunnel |
+| snakes | toybox | medium | Snakes And Ladders | a board game: rows of squares run to and fro one under another, with glass snakes between them |
+| spinningtop | toybox | long | Dizzy Spell | nothing on it goes straight for long: towers, turntables, dishes and tops |
+| jackbox | toybox | long | Do Not Wind Up | a box of surprises the size of a house: everything on it either pops up, goes off or throws you |
+| popcorn | candy | short | Popcorn | a hot pan: the floor throws everybody about, then the lid comes off |
+| candyfloss | candy | medium | Candy Floss | spun sugar: spirals winding in, spirals winding out, and a pair of threads that never quite touch |
+| licorice | candy | medium | Allsorts | liquorice laces: three lines that cross over and under each other, twice |
+| trifle | candy | medium | Trifle | layers: deck over deck over deck, every floor full of holes |
+| rockyroad | candy | long | Rocky Road | a rough road the whole way: humps, lumps, boulders and a lot of getting back up |
+| obsidian | volcano | short | Sharp Edges | bare black ledges with nothing either side, then straight down |
+| geyserfield | volcano | medium | Thar She Blows | hot springs: the ground goes off under you, and three of the vents reach right over the hill |
+| magma | volcano | medium | The Floor Is Lava | islands: hardly any floor, a lot of glow between the bits there are |
+| ashfall | volcano | long | Ash Wednesday | a mountainside giving way: steeper and steeper, into a crater and out underneath |
+| ringoffire | volcano | epic | Ring Of Fire | four towers one after another, each a different way down the inside of the same volcano |
+| kites | sky | short | Go Fly A Kite | open boards in a crosswind, and leaps between them |
+| balloon | sky | medium | Lead Balloon | losing height round and round the inside of a balloon, then off the edge of the basket |
+| airmail | sky | medium | Air Mail | a sorting office in the clouds: conveyors, chutes, stamps, and thrown the rest of the way |
+| thunder | sky | medium | Mostly Cloudy | a front coming through: breeze, gale, thunderbolts, downpour, and a short bright spell |
+| headclouds | sky | long | Head In The Clouds | cloud to cloud from the top of the sky to the bottom, every crossing done a different way |
+| glowsticks | neon | short | Crack And Shake | a dance floor at one in the morning: strobes of rollers, a big glowing pipe, and out into the car park |
+| vending | neon | medium | Exact Change Only | the inside of a vending machine: spirals that push, flaps that drop and a slot at the bottom |
+| karaoke | neon | medium | Karaoke Night | a stave: long parallel lines, with keys, drums and one very big finish |
+| synthwave | neon | long | Nineteen Eighty Something | one long drive to the horizon: sweepers, tunnels and a chrome loop bigger than the last one, each time |
+| glitch | neon | long | Have You Tried | a machine with something wrong in it: the same pieces keep coming back, bigger, faster or the wrong way round |
+| blackice | snow | short | Black Ice | slick, fast and barely any walls: mostly banking and hoping |
+| snowball | snow | medium | Snowballing | every piece is a bit bigger than the one before: bends, bumps, loops and drops all grow on the way down |
+| skilift | snow | medium | Experts Only | down between the marked runs: gates, bumps, a frozen stream and the bit under the lifts |
+| whiteout | snow | long | Whiteout | a storm on a mountain ridge, with the shelter at the bottom |
+| penguins | snow | epic | March Of Something | an expedition: across the floes, over the ridge, through the cave, down the glacier and home |
+| lilo | beach | short | Lilo And Stitches | off a bouncy castle, down a water chute and over the pool |
+| wipeout | beach | medium | Gnarly | surf: rolling swells, a barrel, and a very large wave at the wrong moment |
+| rockpools | beach | medium | Rock Pools | from pool to pool, each one a bowl with something living in it |
+| twopence | beach | long | Two Pence A Go | down the seafront arcade: pinball, coin pushers, a crane, a hammer and the last machine nobody has ever beaten |
+| shipwreck | beach | long | All Hands | a ship going down by the bow: decks, rigging, the hold, and out through the hole that started it |
+| badjoke | castle | short | Bad Joke | the jester's route out of the throne room: quick, silly and mostly through a window |
+| moat | castle | medium | Moat Point | round the walls and into the water, round again and into it again |
+| banquet | castle | medium | Just A Light Supper | rolled the length of the high table, then off the end of it, course after course |
+| ghosts | castle | long | Lady In Beige | a night tour of the haunted wing: stairs, trapdoors, a suit of armour that swings and the well at the bottom |
+| relay | castle | epic | The King's Post | across the whole kingdom: castle, village, river, forest, mountain, and another castle |
+| escapepod | space | short | Women And Marbles First | off a ship in a hurry: a corridor with doors, a launch tube and a hard landing |
+| asteroids | space | medium | Pew Pew | through a belt of rocks, round a small planet, and out between the bits |
+| satellite | space | medium | Bad Reception | swinging from orbit to orbit, dish to dish, until something finally picks you up |
+| solarsystem | space | long | Nine Planets | round everything worth going round, from the hot end to the cold one |
+| lightyears | space | epic | The Scenic Route | the longest drive there is, in every kind of gravity on the map |
+| mudslide | jungle | short | Mudslide | a hillside on the move, with trees in it |
+| parrots | jungle | medium | Who Is A Pretty Boy | everything in the canopy happens twice, and the second time it is ready for you |
+| vines | jungle | medium | Vine Dining | creepers: long twisting stems winding round one another, and gaps where the good ones snapped |
+| anthill | jungle | medium | Middle Management | tunnels under a hill: level below level below level, with traffic |
+| explorers | jungle | epic | Lost Property | in at the canopy, down past the falls, through the temple and out along the river, if there is one |
+
+## Laying a track with lib/run.ts
+
+The tracks from `airmail` to `wipeout` that start with `new Run({ ... })` are strings of ready-made moments, each carrying on where the last one stopped. To add one: copy a file, change the moments and what stands on them (the last argument of each), then
+
+    node tools/track/tune.ts <id>      # folds the bends so that no two decks touch, sets nerve / safe / parTime and lists the best shortcuts
+    node tools/track/lap.ts <id> 5 5   # look at it
+    node tools/catalog.ts
+
+`way` is the direction of every bend (l and r turn about 60 degrees further than L and R), `nerve` widens or narrows every open lip, `safe` raises the walls of single sections. Wide floors draw in by themselves before a narrow section; a spinner in the middle of a narrow road keeps batting people back, so use a hammer there.

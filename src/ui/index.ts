@@ -13,6 +13,7 @@ import { hud } from './hud.ts';
 import { lobby } from './lobby.ts';
 import { menu } from './menu.ts';
 import { notice, pause } from './overlay.ts';
+import { replay } from './replay.ts';
 import { results } from './results.ts';
 import { cleanName, loadProfile, loadSettings, openWallet, saveProfile, saveSettings } from './store.ts';
 import type { FlashKind, HudData, Screen, UI, UIHooks } from './types.ts';
@@ -32,9 +33,9 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     leave() { hooks.leave(); },
   };
   const shout = (n: number) => { const s = hooks.session(); if (s && (screen === 'lobby' || screen === 'race' || screen === 'results')) s.emote(n); };
-  const M = menu(ctx), C = customise(ctx, () => { go(before === 'lobby' && hooks.session() ? 'lobby' : 'menu'); if (screen === 'lobby') ui.sync(); }), L = lobby(ctx), H = hud(ctx, shout), R = results(ctx);
+  const M = menu(ctx), C = customise(ctx, () => { go(before === 'lobby' && hooks.session() ? 'lobby' : 'menu'); if (screen === 'lobby') ui.sync(); }), L = lobby(ctx), H = hud(ctx, shout), R = results(ctx), A = replay(ctx);
   const P = pause(ctx, () => ui.setPaused(false), () => !!hooks.session(), () => screen === 'race'), N = notice(ctx, () => { ui.setConnecting(null); hooks.cancelConnect(); }, () => { failed = false; N.set(null); block(); if (hooks.session()) hooks.leave(); else ui.showMenu(); });
-  const views = { menu: M, customise: C, lobby: L, race: H, results: R } as const, all = Object.values(views); for (const v of all) v.root.hidden = true;
+  const views = { menu: M, customise: C, lobby: L, race: H, results: R, replay: A } as const, all = Object.values(views); for (const v of all) v.root.hidden = true;
   const layer = h('div.layer', null, ...all.map((v) => v.root)); root.append(layer, toasts, P.root, N.root);
 
   const block = () => { layer.inert = !P.root.hidden || !N.root.hidden; P.root.inert = !N.root.hidden; };
@@ -60,7 +61,7 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     if (e.key === 'Tab' || e.key.startsWith('Arrow')) root.classList.add('kb'); // focus rings are for keyboard players
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') {
-      if (connecting) { ui.setConnecting(null); hooks.cancelConnect(); } else if (failed) return; else if (!P.root.hidden) ui.setPaused(false); else if (typing()) (document.activeElement as HTMLElement).blur(); else if (screen === 'customise') (C.root.querySelector('.foot .btn') as HTMLElement).click(); else if (!(screen === 'lobby' && L.closeBrowser()) && !(screen === 'results' && R.closeBrowser()) && !H.closeShouts() && screen !== 'none') ui.setPaused(true);
+      if (connecting) { ui.setConnecting(null); hooks.cancelConnect(); } else if (failed) return; else if (screen === 'replay' && P.root.hidden) hooks.skipReplay(); else if (!P.root.hidden) ui.setPaused(false); else if (typing()) (document.activeElement as HTMLElement).blur(); else if (screen === 'customise') (C.root.querySelector('.foot .btn') as HTMLElement).click(); else if (!(screen === 'lobby' && L.closeBrowser()) && !(screen === 'results' && R.closeBrowser()) && !H.closeShouts() && screen !== 'none') ui.setPaused(true);
       e.preventDefault(); return;
     }
     if (e.repeat || typing() || !P.root.hidden || failed) return;
@@ -84,8 +85,8 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     showResults() { ui.setConnecting(null); go('results'); },
     refresh() { if (screen === 'lobby') L.sync(); else if (screen === 'results') R.sync(); else if (screen === 'race') H.identity(); },
     sync() {
-      const s = hooks.session(); if (!s) return; const p = s.state.phase, want = p === 'lobby' ? 'lobby' : p === 'results' ? 'results' : 'race'; if (want === 'results' && screen !== 'results') pay();
-      if (want === screen || (screen === 'customise' && want === 'lobby')) ui.refresh(); else if (want === 'lobby') ui.showLobby(); else if (want === 'results') ui.showResults(); else { ui.showRace(); verdict(); }
+      const s = hooks.session(); if (!s) return; const p = s.state.phase, want = p === 'lobby' ? 'lobby' : p === 'results' ? (hooks.replay() ? 'replay' : 'results') : 'race'; if (want === 'results' && screen !== 'results') pay();
+      if (want === screen || (screen === 'customise' && want === 'lobby')) ui.refresh(); else if (want === 'lobby') ui.showLobby(); else if (want === 'results') ui.showResults(); else if (want === 'replay') { ui.setConnecting(null); go('replay'); } else { ui.showRace(); verdict(); }
     },
     frame(d: HudData) { if (screen === 'race') H.frame(d); }, countdown(n) { H.setBig(n); }, event(e: SimEvent) { if (screen === 'race') H.event(e); }, flash(k: FlashKind, t) { H.flash(k, t); },
     emote(slot, n) { const s = hooks.session(), p = s?.state.players.find((e) => e.slot === slot); if (!s || !p || !EMOTES[n]) return; if (screen === 'lobby') L.say(slot, EMOTES[n].word); else if (screen === 'race') H.shout(cleanName(p.name), p.look.a, n, slot === s.mySlot); else if (screen === 'results') ctx.toast(cleanName(p.name) + ': ' + EMOTES[n].word, 2200); },

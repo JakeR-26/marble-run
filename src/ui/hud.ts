@@ -8,6 +8,7 @@ import type { Ctx } from './ctx.ts';
 import { clock, h, ordinal, text } from './dom.ts';
 import { EMOTES, emoteFace, emoteTile } from './emotes.ts';
 import { joystick } from './joystick.ts';
+import { card, cardName, meta } from './match.ts';
 import { cleanName } from './store.ts';
 import type { FlashKind, HudData } from './types.ts';
 
@@ -15,6 +16,10 @@ import type { FlashKind, HudData } from './types.ts';
 export interface RaceView extends HudData { drama: Drama; /** emptied here */ calls: Callout[]; vp: Float32Array; seen: Uint8Array; spots: Float32Array; tow: number }
 
 const CSS = `
+.hud.pre>:not(.intro,.pausebtn,.shouts,.shoutbtn,.emos,.warn){visibility:hidden}
+.intro{left:2rem;bottom:2rem;max-width:min(34rem,calc(100vw - 4rem));padding:.8rem 1.3rem .9rem;background:var(--yel);border-radius:1rem;box-shadow:0 .5rem 0 var(--yeld);display:grid;gap:.15rem}
+.intro[hidden]{display:none}.intro b{font:400 2.4rem/1.05 MRDisplay,"Arial Black",sans-serif}.intro i{font-style:normal;opacity:.85}
+@media (max-width:760px),(max-height:480px){.intro{left:1rem;bottom:1rem;max-width:calc(100vw - 6rem)}.intro b{font-size:1.7rem}.intro i{font-size:.95rem}}
 .plate b,.plate sup{transform-origin:20% 60%}
 .plate.up b,.plate.up sup{animation:placeup .34s cubic-bezier(.2,1.6,.4,1)}.plate.down b,.plate.down sup{animation:placedown .3s}
 @keyframes placeup{0%{transform:scale(1.55)}100%{transform:scale(1)}}@keyframes placedown{0%{transform:scale(.62)}100%{transform:scale(1)}}
@@ -61,7 +66,8 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); to(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => to(false)); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b; };
   const hop = pad('hop', 'Hop', IN_HOP), back = pad('back', 'Reset', IN_RESET);
   const pads = h('div.pads', { hidden: true }, stick.root, back, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; text(backHow, ctx.touch ? 'Tap Reset' : 'Press '); off.lastElementChild!.lastElementChild!.textContent = ctx.touch ? ' to go back' : ' to reset'; backKey.hidden = ctx.touch; };
-  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, hint, warnEl, grid, shoutBtn, pads);
+  const iName = h('b'), iMeta = h('span'), iBlurb = h('i'), intro = h('div.intro', { hidden: true }, iName, iMeta, iBlurb); let vPre = false;
+  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, hint, warnEl, grid, shoutBtn, pads, intro);
 
   // last values shown
   let vPlace = -1, vCount = -1, vTenth = -1, vBoost = -1, vBig: number | null = null, vWatch = -2, vFps = -1, tick = 0, manual = false, n = 0, laneW = 0, flashT = 0, moveT = 0, bigT = 0, lastKind = '', lastAt = 0, started = false, warnApp: string | null = null, vWarn = '';
@@ -150,7 +156,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
     frame(data: HudData) { const d = data as RaceView;
       const s = ctx.hooks.session(), w = s?.world ?? null; if (!s || !w) return;
       if (w !== world) { world = w; track = s.track; identity(); vPlace = -1; wish = 0; }
-      const t = d.time; tick++;
+      const t = d.time; tick++; const pre = t < -3.5; if (pre !== vPre) { vPre = pre; intro.hidden = !pre; root.classList.toggle('pre', pre); if (pre) { const c = card(s.state.trackId); text(iName, cardName(s.state.trackId)); text(iMeta, meta(c)); text(iBlurb, c?.blurb ?? ''); } }
       if (!manual) { if (t < 0) setBig(t >= -3 ? Math.ceil(-t) : null); else if (!started && t < 1) setBig(0); else if (vBig !== null && vBig > 0) setBig(null); }
       if (t >= 0 && !started) started = true;
       if (!hint.hidden && t > 7) hint.hidden = true;

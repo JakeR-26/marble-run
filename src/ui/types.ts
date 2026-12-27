@@ -24,6 +24,10 @@ export interface UIHooks {
   session(): SessionLike | null;
   /** Touch buttons currently held, as an IN_* bitmask. OR it with the keyboard bits. */
   touchInput(bits: number): void;
+  /** The shortcut now being shown again, or null. While there is one, it comes before the results. */
+  replay(): { slot: number; name: string; metres: number } | null;
+  /** Seen enough: on to the results. */
+  skipReplay(): void;
   /** Click / hover / error noises. Optional. Also a good moment for Sound.unlock(). */
   sound?(kind: 'tap' | 'back' | 'pick' | 'start' | 'error'): void;
 }
@@ -39,7 +43,7 @@ export interface HudData {
 }
 
 export type FlashKind = 'edge' | 'shortcut' | 'respawn' | 'finish' | 'info';
-export type Screen = 'none' | 'menu' | 'customise' | 'connecting' | 'lobby' | 'race' | 'results';
+export type Screen = 'replay' | 'none' | 'menu' | 'customise' | 'connecting' | 'lobby' | 'race' | 'results';
 
 export interface UI {
   readonly screen: Screen;

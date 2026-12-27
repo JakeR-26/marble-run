@@ -60,3 +60,8 @@ Game title: MARBLE RUN.
 - `F.LOST` counts the time off the track. Any track touched ends it, however far ahead. The land is solid too (`World.land()`, from `groundHeight`), so a marble may roll down a hillside onto a lower stretch.
 - What puts a marble back: the reset key (`IN_RESET`, which is left and right at once, so the UI must never send both as steering), three seconds at rest, or `killY`. Quick resets do not raise `F.TRY`, otherwise tapping the key would carry a marble forward. Bots press reset themselves once `World.hopeless()`.
 - `MatchState.places`: per race, slot -> place, negative = did not finish, 0 = not in it. The final screen shows it.
+
+## Before and after a race
+
+- Preview: the countdown starts `PREVIEW` seconds early (protocol.ts). Until then `ChaseCam.preview` shows one lively stretch from each quarter of the course, picked by loops, cannons and obstacles, never by shortcuts. It is only camera work: the world already ticks and the marbles are held as usual.
+- Replay: every machine keeps the last seconds of what it showed (`game/replay.ts`) and cuts out each marble's best shortcut. The host says whose to show (`MatchState.cut`: the longest by a person, at least `bigCut` metres), and everybody plays their own recording before their own results, skippable. Somebody without a recording goes straight to the results.
