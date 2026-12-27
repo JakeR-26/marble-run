@@ -7,7 +7,7 @@ import { flipperAngle, flipperRate, pistonUp, trapOpen } from './motion.ts';
 
 /** All feel knobs in one place. */
 export const TUNE = {
-  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** speed of the hop (m/s, a third of a metre up) and the least time between two */ hop: 3.8, hopEvery: 0.6, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
+  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** speed of the hop (m/s, nearly half a metre up) and the least time between two */ hop: 4.5, hopEvery: 0.6, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
   restitution: 0.22, bounceMin: 2.2, friction: 0.55, lateralDamp: 0.35, pivotDamp: 0.8,
   marbleRest: 0.85, marbleRestMin: 0.8, /** extra bump speed when marbles knock, eased in with impact */ marbleKick: 1.6, marbleFriction: 0.08, pegRest: 0.45, bumperSpeed: 9,
   shell: 0.18, fallDelay: 0.7, maxAir: 7, stuckTime: 3.0, stuckSpeed: 0.7, stallTime: 7, /** slipstream: pull (m/s2) towards a marble ahead, reach in metres */ draft: 3.2, draftReach: 9, /** the further behind the leader, the better a marble rolls: up to this many m/s2 */ catchUp: 0.6, catchFrom: 25, catchFull: 160, respawnSpeed: 4.5, ghostTime: 0.05, /** least time between two resets */ resetEvery: 1, /** off the track: what the ground takes off per second (m/s) */ dirt: 3, maxSpeed: 48,

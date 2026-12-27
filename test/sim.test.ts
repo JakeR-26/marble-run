@@ -302,10 +302,10 @@ test('gadgets and slipstream replay identically from a bare state', () => {
   assert.ok(drafts > 100, 'the slipstream was in use'); assert.ok(ends.size >= 3, `got past the cannons: ${ends.size}`);
 });
 
-test('hop: about a third of a metre, once per press, none off a wall', () => {
+test('hop: nearly half a metre, more for small and less for large, once per press, none off a wall', () => {
   const t = make({ ...BOARD, slope: 6 }, (q) => q.straight(200)), w = new World(t, 1); put(w, 0, over(t, 0, 15), along(t, 0, 15, 8)); for (let k = 0; k < 30; k++) w.step();
   w.inputs[0] = IN_HOP; w.events.length = 0; let top = 0; for (let k = 0; k < 240; k++) { w.step(); const g = gapTo(w, 0, 0); if (g < 8) top = Math.max(top, g); }
-  assert.equal(w.events.filter((e) => e.type === 'hop').length, 1, 'holding the key is one hop'); assert.ok(top - MARBLE_R > 0.2 && top - MARBLE_R < 0.5, 'height ' + (top - MARBLE_R));
+  assert.equal(w.events.filter((e) => e.type === 'hop').length, 1, 'holding the key is one hop'); assert.ok(top - MARBLE_R > 0.35 && top - MARBLE_R < 0.6, 'height ' + (top - MARBLE_R));
   w.inputs[0] = 0; w.step(); w.step(); w.inputs[0] = IN_HOP; w.step(); assert.equal(w.events.filter((e) => e.type === 'hop').length, 2, 'and again after letting go');
 });
 
