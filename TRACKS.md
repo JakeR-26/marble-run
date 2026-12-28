@@ -189,4 +189,4 @@ Pieces that pay for a hop or a dash without asking for one: `lanes` (side by sid
 
 ## Looks
 
-Every track after the first 90 has its own livery in `src/render/liveries.ts`: road colours and how they are laid, rails, sky and light. Give a new one something no other track in its world has, and compare a few pictures side by side. The wood, metal and glass parts and the little map in the menus follow it by themselves.
+Every track but the one in each world that wears the world's own colours (`toybox`, `candy`, `volcano`, `sky`, `neon`, `avalanche`, `lido`, `siege`, `station`, `canopy`) has its own livery in `src/render/liveries.ts`: road colours and how they are laid, rails, sky and light. Give a new one something no other track in its world has, and compare a few pictures side by side. The wood, metal and glass parts and the little map in the menus follow it by themselves.
