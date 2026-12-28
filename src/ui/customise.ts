@@ -9,7 +9,7 @@ import { Spinner, thumb, thumbCanvas } from './marble.ts';
 const PAINTS = [['#e8432e', 'Red'], ['#ff8c1a', 'Orange'], ['#ffcb2e', 'Yellow'], ['#7bc043', 'Lime'], ['#16a37b', 'Green'], ['#2bb7c4', 'Teal'], ['#8fd3f4', 'Sky'], ['#1f7ae0', 'Blue'], ['#22427c', 'Navy'], ['#8a4fc7', 'Purple'], ['#ef5da0', 'Pink'], ['#7a4a2f', 'Brown'], ['#ffffff', 'White'], ['#9aa4b5', 'Grey'], ['#1c1d22', 'Black']];
 type Part = 'a' | 'b' | 'c';
 const PARTS = [{ id: 'a', label: 'Base' }, { id: 'b', label: 'Pattern' }, { id: 'c', label: 'Detail' }];
-const FEEL: Record<SizeId, string> = { small: 'Turns and hops best. Easy to shove, runs out of puff on fast bits.', medium: 'A bit of everything.', large: 'Hard to shift and quick on fast bits. Slow to turn, small hops.' };
+const FEEL: Record<SizeId, string> = { small: 'Turns best and dashes furthest, sometimes too far. Easy to shove, runs out of puff on fast bits.', medium: 'A bit of everything.', large: 'Hits hardest and quick on fast bits. Slow to turn, short dashes, lands hops soonest.' };
 const TABS = [{ id: 'marble', label: 'Marble' }, { id: 'pattern', label: 'Pattern' }, { id: 'finish', label: 'Finish' }, { id: 'hat', label: 'Hat' }, { id: 'trail', label: 'Trail' }] as const;
 type Tab = (typeof TABS)[number]['id']; type Kind = Exclude<Tab, 'marble'>;
 const LISTS: Record<Kind, readonly Item<string>[]> = { pattern: PATTERNS, finish: FINISHES, hat: HATS, trail: TRAILS };

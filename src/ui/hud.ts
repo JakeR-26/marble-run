@@ -1,5 +1,5 @@
 import type { SimEvent, Track } from '../types.ts';
-import { IN_HOP, IN_RESET, MAX_PLAYERS, STATUS } from '../types.ts';
+import { IN_DASH, IN_HOP, IN_RESET, MAX_PLAYERS, STATUS } from '../types.ts';
 import type { Callout, Drama } from '../game/drama.ts';
 import { F, STRIDE, TUNE } from '../sim/world.ts';
 import { isActive } from '../game/session.ts';
@@ -37,9 +37,10 @@ const CSS = `
 .flash.stretch{background:var(--ink);color:var(--yel);box-shadow:0 .5rem 0 #060b22}
 .flash.finish b{display:block;font-size:6rem;line-height:.95}.flash.finish b sup{font-size:.4em;vertical-align:1.15em;line-height:0}.flash.finish em{display:block;font-style:normal;font-size:2.2rem;line-height:1.1}
 .tow{left:50%;bottom:4.7rem;transform:translateX(-50%);background:#fff;color:var(--ink);border-radius:.7rem;padding:.35rem .9rem .3rem;font:400 1.1rem/1.2 MRDisplay,sans-serif;box-shadow:0 .25rem 0 #8fe6f5}
+.dash{left:1.2rem;bottom:1.2rem;background:#fff;color:var(--ink);border-radius:.8rem;padding:.4rem .6rem .5rem;font:400 1.1rem/1 MRDisplay,sans-serif;opacity:.75}.dash[hidden]{display:none}.dash>div:first-child{display:flex;align-items:center;gap:.5rem}.dash .fuel{margin-top:.35rem}.dash.full{opacity:1;background:var(--yel)}
 .tags{inset:0;overflow:hidden}.tags b{position:absolute;left:0;top:0;color:#fff;font-size:.82rem;line-height:1;white-space:nowrap;opacity:.88;-webkit-text-stroke:.2rem #16204a;paint-order:stroke fill}
 .tags .you{font-size:1.25rem;color:var(--yel);opacity:1}
-@media (max-width:760px){.gaps{position:absolute;left:0;top:7.35rem;margin:0;width:8.9rem;font-size:.8rem}.tl .watch{margin-top:7.4rem}.feed{top:8.05rem;right:.7rem}.feed div{max-width:56vw;font-size:.82rem;padding:.3rem .55rem}.feed div:nth-last-child(n+3){display:none}
+@media (max-width:760px){.touch .tow{bottom:13rem!important}.gaps{position:absolute;left:0;top:7.35rem;margin:0;width:8.9rem;font-size:.8rem}.tl .watch{margin-top:7.4rem}.feed{top:8.05rem;right:.7rem}.feed div{max-width:56vw;font-size:.82rem;padding:.3rem .55rem}.feed div:nth-last-child(n+3){display:none}
 .mr .touch .shouts{top:14rem}.flash{top:12.6rem;width:max-content}.flash.finish b{font-size:4.6rem}.flash.finish em{font-size:1.7rem}.flash small{font-size:.95rem}.tow{bottom:8.6rem;font-size:1rem;white-space:nowrap}.tags b{font-size:.75rem}}
 @media (max-height:500px) and (min-width:560px){.flash{top:5rem}.gaps{width:8.4rem;font-size:.78rem;margin-top:.6rem;padding:.2rem .5rem}.feed{top:5.1rem;right:.7rem}.feed div{font-size:.82rem;max-width:16rem;padding:.25rem .6rem}.feed div:nth-last-child(n+3){display:none}.tow{bottom:.8rem}.flash.finish b{font-size:4rem}.flash.finish em{font-size:1.5rem}.flash small{font-size:.9rem}}
 @media (prefers-reduced-motion:reduce){.mr .hud .flash,.plate b,.plate sup{animation:none!important}}
@@ -58,16 +59,17 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
   const gA = gapRow('a'), gB = gapRow('b'), gaps = h('div.gaps', { hidden: true, attr: { 'aria-hidden': 'true' } }, gA.el, gB.el), feed = h('div.feed', { attr: { role: 'log' } }), towEl = h('div.tow', { hidden: true });
   const tags = Array.from({ length: MAX_PLAYERS }, () => h('b', { hidden: true })), tagBox = h('div.tags', { attr: { 'aria-hidden': 'true' } }, ...tags);
   const shouts = h('div.shouts', { attr: { 'aria-hidden': 'true' } });
-  const hint = h('div.keys', { hidden: true }, h('span', null, h('kbd', null, 'A'), h('kbd', null, 'D'), ' lean'), h('span', null, h('kbd', null, 'S'), ' slow a touch'), h('span', null, h('kbd', null, 'Space'), ' hop'), h('span', null, h('kbd', null, 'R'), ' reset'), h('span', null, h('kbd', null, '1'), '\u2013', h('kbd', null, '8'), ' shout'));
+  const hint = h('div.keys', { hidden: true }, h('span', null, h('kbd', null, 'A'), h('kbd', null, 'D'), ' lean'), h('span', null, h('kbd', null, 'S'), ' slow a touch'), h('span', null, h('kbd', null, 'Space'), ' hop'), h('span', null, h('kbd', null, 'Q'), h('kbd', null, 'E'), ' dash'), h('span', null, h('kbd', null, 'R'), ' reset'), h('span', null, h('kbd', null, '1'), '\u2013', h('kbd', null, '8'), ' shout'));
   const grid = h('div.emos', { hidden: true }, ...EMOTES.map((_, i) => emoteTile(i, () => { emote(i); grid.hidden = true; })));
   const shoutBtn = h('button.shoutbtn', { type: 'button', attr: { 'aria-label': 'Shout something' }, on: { click: () => { grid.hidden = !grid.hidden; } } }, emoteFace(4)), menuBtn = h('button.pausebtn', { type: 'button', attr: { 'aria-label': 'Menu' }, on: { click: () => ctx.pause() } }, h('i'), h('i'));
   let bits = 0, held = 0; const send = () => { const b = stick.bits | held; if (b !== bits) { bits = b; ctx.hooks.touchInput(b); } }, stick = joystick(() => send());
   const pad = (cls: string, label: string, bit: number) => { const b = h(`button.pad.${cls}` as 'button', { type: 'button', tabIndex: -1 }, label), to = (on: boolean) => { b.classList.toggle('on', on); held = on ? held | bit : held & ~bit; send(); };
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); to(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => to(false)); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b; };
-  const hop = pad('hop', 'Hop', IN_HOP), back = pad('back', 'Reset', IN_RESET);
-  const pads = h('div.pads', { hidden: true }, stick.root, back, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; text(backHow, ctx.touch ? 'Tap Reset' : 'Press '); off.lastElementChild!.lastElementChild!.textContent = ctx.touch ? ' to go back' : ' to reset'; backKey.hidden = ctx.touch; };
+  const hop = pad('hop', 'Hop', IN_HOP), back = pad('back', 'Reset', IN_RESET), lunge = pad('lunge', 'Dash', IN_DASH);
+  const dashBar = h('i'), dash = h('div.dash', { attr: { 'aria-hidden': 'true' } }, h('div', null, h('kbd', null, 'Q'), 'Dash', h('kbd', null, 'E')), h('div.fuel', null, dashBar)); let vDash = -1;
+  const pads = h('div.pads', { hidden: true }, stick.root, back, lunge, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; text(backHow, ctx.touch ? 'Tap Reset' : 'Press '); off.lastElementChild!.lastElementChild!.textContent = ctx.touch ? ' to go back' : ' to reset'; backKey.hidden = ctx.touch; };
   const iName = h('b'), iMeta = h('span'), iBlurb = h('i'), intro = h('div.intro', { hidden: true }, iName, iMeta, iBlurb); let vPre = false;
-  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, hint, warnEl, grid, shoutBtn, pads, intro);
+  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, dash, hint, warnEl, grid, shoutBtn, pads, intro);
 
   // last values shown
   let vPlace = -1, vCount = -1, vTenth = -1, vBoost = -1, vBig: number | null = null, vWatch = -2, vFps = -1, tick = 0, manual = false, n = 0, laneW = 0, flashT = 0, moveT = 0, bigT = 0, lastKind = '', lastAt = 0, started = false, warnApp: string | null = null, vWarn = '';
@@ -143,7 +145,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
   return {
     root, flash, identity, setBig(v: number | null) { manual = v !== null; setBig(v); }, warn(t: string | null) { warnApp = t; setWarn(warnPing); },
     show() {
-      const s = ctx.hooks.session(); world = s?.world ?? null; track = s?.track ?? null; vPlace = vCount = vTenth = vBoost = -1; wish = wishN = 0; vBig = null; manual = started = false; tick = 0; feed.textContent = ''; msgRank = msgUntil = vTow = 0; towEl.hidden = gaps.hidden = true; vGrid = false; for (const e of tags) e.hidden = true; big.hidden = msg.hidden = boost.hidden = watch.hidden = grid.hidden = plate.hidden = true; pos.data = '-'; suf.data = of.data = ''; lastKind = '';
+      const s = ctx.hooks.session(); world = s?.world ?? null; track = s?.track ?? null; vPlace = vCount = vTenth = vBoost = vDash = -1; wish = wishN = 0; vBig = null; manual = started = false; tick = 0; feed.textContent = ''; msgRank = msgUntil = vTow = 0; towEl.hidden = gaps.hidden = true; vGrid = false; for (const e of tags) e.hidden = true; big.hidden = msg.hidden = boost.hidden = watch.hidden = grid.hidden = plate.hidden = true; pos.data = '-'; suf.data = of.data = ''; lastKind = '';
       shouts.textContent = ''; pads.hidden = !ctx.touch; touchWords(); root.classList.toggle('touch', ctx.touch); hint.hidden = ctx.touch || !!s && !isActive(s, s.mySlot); plate.className = 'plate'; for (const d of dots) d.style.transform = ''; identity(); measure();
     },
     hide() { stick.reset(); held = 0; send(); clearTimeout(bigT); },
@@ -170,6 +172,8 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
       const lost = racer && !fin && w.s[o + F.LOST] > 0.3; if (lost !== vOff) { vOff = lost; off.hidden = !lost; back.classList.toggle('live', lost); }
       const b = st === STATUS.RACING && t > 0 ? Math.ceil((w.s[o + F.BOOST] / TUNE.boostTime) * 12) : 0; // twelve steps is plenty
       if (b !== vBoost) { if ((b > 0) !== vBoost > 0) { boost.hidden = b <= 0; if (b > 0) hint.hidden = true; stick.root.classList.toggle('live', b > 0); } vBoost = b; bar.style.transform = `scaleX(${Math.min(1, b / 12)})`; }
+      const c = st === -1 || fin || w.recharge === 0 ? -2 : Math.floor((1 - Math.min(1, w.s[o + F.DASH] / w.recharge)) * 20); // -2: nothing to dash with
+      if (c !== vDash) { vDash = c; dash.hidden = c < 0 || ctx.touch; lunge.hidden = c < 0; dash.classList.toggle('full', c === 20); lunge.classList.toggle('full', c === 20); dashBar.style.transform = `scaleX(${c / 20})`; lunge.style.setProperty('--v', c * 5 + '%'); }
       const wt = d.watching === me || d.watching < 0 ? -1 : d.watching; if (wt !== vWatch) { vWatch = wt; watch.hidden = wt < 0; if (wt >= 0) watch.replaceChildren('Watching ' + (cleanName(s.state.players.find((p) => p.slot === wt)?.name) || 'a stranger'), h('small', null, (racer ? '' : s.state.out[me] ? 'You\u2019re knocked out' : 'You\u2019re in the next race') + (racer ? '' : '. ') + (ctx.touch ? 'Flick the stick to switch' : 'A or D to switch'))); }
       if (!fpsEl.hidden && tick % 30 === 0) { const f = Math.round(d.fps); if (f !== vFps) { vFps = f; fps.data = f + ' fps'; } }
     },

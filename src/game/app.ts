@@ -1,6 +1,6 @@
 import { buildAway } from './mesher.ts'; // first: see there
 import type { MarbleLook, SessionLike, SimEvent, Track, Transport } from '../types.ts';
-import { IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, MARBLE_R, MAX_PLAYERS, START, STATUS } from '../types.ts';
+import { IN_BOOST, IN_BRAKE, IN_DASH, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, MARBLE_R, MAX_PLAYERS, START, STATUS } from '../types.ts';
 import { World, F, STRIDE } from '../sim/world.ts';
 import { botInput } from '../sim/bot.ts';
 import { surfaceBelow } from '../track/query.ts';
@@ -25,7 +25,12 @@ import { View } from './view.ts';
 import { PREVIEW, bigCut } from './protocol.ts';
 import { Recorder, Replay } from './replay.ts';
 
-const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP, KeyR: 256 }; // 256: reset, see step()
+const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP, KeyR: 256, KeyQ: 512, KeyE: 1024 }; // 256: reset, 512 and 1024: dash left and right, see pressed()
+/** Input bits for the keys held down. Opposites cancel out, since both at once means something else in the simulation; a dash key brings its own direction. */
+export function pressed(keys: number): number {
+  let b = keys & 255; if ((b & IN_RESET) === IN_RESET) b &= ~IN_RESET; if ((b & IN_DASH) === IN_DASH) b &= ~IN_DASH;
+  const d = keys & 1536; if (d === 512 || d === 1024) b = (b & ~IN_RESET) | IN_DASH | (d === 512 ? IN_LEFT : IN_RIGHT); return keys & 256 ? b | IN_RESET : b;
+}
 const COUNT = 3.5; // seconds of countdown
 
 /** Bots racing behind the menu. */
@@ -202,7 +207,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   }
   let star = 0, beep = 0; const order: number[] = []; const seen = new Uint8Array(MAX_PLAYERS), spots = new Float32Array(MAX_PLAYERS * 3);
   const hud: RaceView = { time: 0, fps: 60, watching: 0, drama, calls, vp: cam.viewProj, seen, spots, tow: 0 };
-  function step(s: SessionLike, now: number) { lastSim = now; s.setInput(ui.capturing || spectating0(s) ? 0 : ((keys & IN_RESET) === IN_RESET ? keys & ~IN_RESET : keys) & 255 | touch | (keys & 256 ? IN_RESET : 0)); s.update(now); } // both arrows held cancel out
+  function step(s: SessionLike, now: number) { lastSim = now; s.setInput(ui.capturing || spectating0(s) ? 0 : pressed(keys) | touch); s.update(now); }
   const spectating0 = (s: SessionLike) => !s.world || !isActive(s, s.mySlot);
   // keeps a hidden or very slow tab simulating and talking to the others
   startTicker((now) => { if (session && (document.hidden || now - last > 100 || now - lastSim > 24)) step(session, now); });

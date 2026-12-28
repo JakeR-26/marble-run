@@ -1,5 +1,5 @@
 import { World, STRIDE, F, TUNE } from './world.ts';
-import { IN_BOOST, IN_BRAKE, IN_LEFT, IN_RESET, IN_RIGHT, STATUS } from '../types.ts';
+import { IN_BOOST, IN_BRAKE, IN_DASH, IN_LEFT, IN_RESET, IN_RIGHT, STATUS } from '../types.ts';
 
 /** Repeatable 0..1 noise from two small integers. */
 const noise = (a: number, b: number) => { let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 7, 0x85ebca6b); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
@@ -42,6 +42,15 @@ export function botInput(w: World, i: number, skill: number): number {
   if (((w.tick >> 3) + i * 5) % 6 < 2 + 4 * skill && (err > slack || err < -slack)) {
     const back = s[o + 3] * T[a] + s[o + 5] * T[a + 2] < -1.5; // left and right follow the direction of travel
     bits |= err > 0 !== back ? IN_LEFT : IN_RIGHT;
+  }
+  // a dash: out of a bend that is going wrong, or, when in the mood, into somebody alongside. Never one that ends beyond the edge
+  if (s[o + F.DASH] === 0 && w.recharge > 0 && s[o + F.AIR] === 0 && half > 2.2 && s[o + F.TRY] < 1) {
+    let to = danger > 1.15 && !daring ? side : 0;
+    if (to === 0 && noise(i, (w.tick >> 7) + 900) > 0.86 - 0.2 * skill) for (let j = 0; j < w.n; j++) {
+      const q = j * STRIDE; if (j === i || s[q + F.STATUS] !== STATUS.RACING || s[q + F.AIR] > 0) continue; const dx = s[q] - s[o], dy = s[q + 1] - s[o + 1], dz = s[q + 2] - s[o + 2]; if (dx * dx + dy * dy + dz * dz > 9) continue;
+      const ahead = dx * T[a] + dy * T[a + 1] + dz * T[a + 2], over = dx * N[a] + dy * N[a + 1] + dz * N[a + 2]; if (Math.abs(ahead) > 0.9 || Math.abs(over) < 1.1) continue; to = over > 0 ? 1 : -1; break;
+    }
+    if (to !== 0 && (x + vx * 0.3) * to < half - 2.4) { const back = s[o + 3] * T[a] + s[o + 5] * T[a + 2] < -1.5; bits = (bits & ~(IN_LEFT | IN_RIGHT)) | IN_DASH | (to > 0 !== back ? IN_RIGHT : IN_LEFT); }
   }
   return bits;
 }

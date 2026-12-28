@@ -19,8 +19,10 @@ export const IN_HOP = 16; // space: a very small hop, once per press
 export const IN_EASE = 5, EASE_STEPS = 8;
 /** Left and right at once (the UI never sends that as steering): put me back on the track. */
 export const IN_RESET = IN_LEFT | IN_RIGHT;
+/** Boost and brake at once (the UI never sends that as such): dash to the side that is being steered to, once per press. */
+export const IN_DASH = IN_BOOST | IN_BRAKE;
 export const IN_ALL = 255;
-/** The host's steering slider when a room opens: the feel all tracks were tuned with. */
+/** The host's sliders (steering, hop, dash) when a room opens: the feel all tracks were tuned with. */
 export const STEER_DEFAULT = 0.5;
 
 /**
@@ -89,7 +91,7 @@ export type ThemeId = 'toybox' | 'candy' | 'volcano' | 'neon' | 'sky' | 'snow' |
 
 export const STATUS = { HELD: 0, RACING: 1, FALLING: 2, FINISHED: 3 } as const;
 
-export type SimEventType = 'hit' | 'land' | 'wall' | 'peg' | 'bumper' | 'pad' | 'hop' | 'fall' | 'respawn' | 'shortcut' | 'finish' | 'go';
+export type SimEventType = 'hit' | 'land' | 'wall' | 'peg' | 'bumper' | 'pad' | 'hop' | 'dash' | 'fall' | 'respawn' | 'shortcut' | 'finish' | 'go';
 export interface SimEvent { type: SimEventType; tick: number; i: number; /** other marble or -1 */ j: number; strength: number; x: number; y: number; z: number }
 
 /** ---- Customisation: small JSON object, sanitised by sanitizeLook() in src/render/skins.ts ---- */
@@ -181,6 +183,7 @@ export interface RoomState {
   /** slot -> index in ballot, or -1 */ votes: number[]; /** the track of the ballot that was drawn, or -1 while votes still count */ drawn: number;
   trackId: string; bots: number; // bots = fill up to this many racers
   /** how much marbles answer to left and right, 0..1: 0 = not at all, 0.5 = a slight lean, 1 = enough to tell good drivers from bad */ steer: number;
+  /** how high marbles hop, 0..1: 0 = not at all */ hop: number; /** how quickly a dash comes back, 0..1: 0 = no dashes at all */ dash: number;
   /** knockout: the lowest on points drop out after each race and watch; the last race is a straight final */ knockout: boolean;
   /** slot -> 0 while still in, else the final place of somebody knocked out (99 = came too late to take part) */ out: number[];
   /** how many go out after the current race */ cuts: number;
@@ -211,6 +214,6 @@ export interface SessionLike {
   setName(name: string): void; setLook(look: MarbleLook): void; setReady(r: boolean): void; emote(n: number): void; /** For a track of the ballot. Can be changed until the race starts. */ vote(track: string): void;
   // host only
   /** The whole match: one track per race (1..MAX_RACES, repeats allowed). Lobby, or races that have not started yet. */
-  setPlaylist(ids: string[]): void; /** Lobby only: vote on the tracks or use the playlist; how many races when voting; knockout or points. */ setVoting(on: boolean): void; setRounds(n: number): void; setKnockout(on: boolean): void; setBots(fillTo: number): void; setSteer(steer: number): void; start(): void; next(): void; toLobby(): void; kick(slot: number): void;
+  setPlaylist(ids: string[]): void; /** Lobby only: vote on the tracks or use the playlist; how many races when voting; knockout or points. */ setVoting(on: boolean): void; setRounds(n: number): void; setKnockout(on: boolean): void; setBots(fillTo: number): void; setFeel(f: { steer?: number; hop?: number; dash?: number }): void; start(): void; next(): void; toLobby(): void; kick(slot: number): void;
   leave(): void;
 }

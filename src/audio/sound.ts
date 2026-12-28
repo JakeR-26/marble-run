@@ -84,6 +84,7 @@ export class Sound {
       case 'peg': this.hit('tock', punch, 1.05 - 0.2 * k, 0.1); break;
       case 'bumper': if (e.j === -2) { this.hit('boom', isMe ? 0.95 : near * 0.6, 1, 0.08, 0.06); if (isMe) this.hit('whoosh', 0.5, 0.75); } else this.hit('boing', near * 0.8, 1, 0.08, 0.08); break;
       case 'hop': this.hit('boing', isMe ? 0.32 : near * 0.2, 1.7, 0.08, 0.06); break;
+      case 'dash': this.hit('whoosh', isMe ? 0.6 : near * 0.45, 1.45, 0.06, 0.08); break;
       case 'land': if (isMe) this.hush(); this.hit('thud', punch, 1.15 - 0.3 * k, 0.05, 0.07); if (isMe && k > 0.3) this.hit('knock', punch * 0.4, 0.8); break;
       case 'pad': this.hit('whoosh', near * 0.55, 1, 0.05, isMe ? 0.2 : 0.3); break;
       case 'fall': if (isMe) { this.hush(); this.fall = this.hit('whistle', 0.4, 1, 0.02); } else this.hit('whistle', near * 0.25, 1.15, 0.1, 0.4); break;

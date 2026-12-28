@@ -11,7 +11,7 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 11;
+export const GAME_PROTOCOL = 12;
 export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
 
@@ -105,7 +105,7 @@ export interface RaceInfo {
   start: number; // tick at which the gate opens
   mask: number; // bit i = marble i takes part; the others are parked
   grid: number[]; // slot -> spot on the start grid
-  steer: number; // the host's slider when the race began
+  steer: number; hop: number; dash: number; // the host's sliders when the race began
   sizes: number[]; // slot -> index in SIZE_IDS, as chosen when the race began
   skill: number[]; // slot -> bot skill 0..1, used when a bot drives it
 }
@@ -153,13 +153,13 @@ export function unpackRoom(d: Uint8Array, code: string): { state: MatchState; ra
   for (const w of list(v.won, MAX_RACES)) won.push({ slot: slot(w.slot), name: sanitizeName(w.name) });
   for (const a of list(v.awards, 6)) if (slot(a.slot) >= 0 && AWARDS.includes(a.kind as Award['kind'])) awards.push({ kind: a.kind as Award['kind'], slot: slot(a.slot), name: sanitizeName(a.name), value: int(a.value, 0, 1e6, 0), race: int(a.race, 0, rounds, 0) });
   const c = v.cut as Record<string, unknown> | null, cut: Cut | null = c && typeof c === 'object' ? { slot: int(c.slot, 0, MAX_PLAYERS - 1, 0), name: sanitizeName(c.name), metres: int(c.metres, 0, 1e5, 0) } : null;
-  const state: MatchState = { cut, phase: v.phase as Phase, code, playlist, voting, ballot, votes, drawn: int(v.drawn, -1, ballot.length - 1, -1), knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
+  const state: MatchState = { cut, phase: v.phase as Phase, code, playlist, voting, ballot, votes, drawn: int(v.drawn, -1, ballot.length - 1, -1), knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), hop: unit(v.hop), dash: unit(v.dash), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
   let race: RaceInfo | null = null;
   const q = v.race as Record<string, unknown> | null;
   if (state.phase !== 'lobby') {
     if (q === null || typeof q !== 'object' || typeof q.track !== 'string' || !Array.isArray(q.grid) || !Array.isArray(q.skill)) return null;
     const grid = q.grid, skill = q.skill, sizes = Array.isArray(q.sizes) ? q.sizes : [], twelve = Array.from({ length: MAX_PLAYERS }, (_, i) => i);
-    race = { id: int(q.id, 1, 255, 1), track: q.track.slice(0, 40), start: int(q.start, 0, 1e5, 0), mask: int(q.mask, 0, (1 << MAX_PLAYERS) - 1, 0), steer: unit(q.steer), sizes: twelve.map((i) => int(sizes[i], 0, 2, 1)),
+    race = { id: int(q.id, 1, 255, 1), track: q.track.slice(0, 40), start: int(q.start, 0, 1e5, 0), mask: int(q.mask, 0, (1 << MAX_PLAYERS) - 1, 0), steer: unit(q.steer), hop: unit(q.hop), dash: unit(q.dash), sizes: twelve.map((i) => int(sizes[i], 0, 2, 1)),
       grid: twelve.map((i) => int(grid[i], 0, MAX_PLAYERS - 1, i)), skill: twelve.map((i) => (typeof skill[i] === 'number' && skill[i] >= 0 && skill[i] <= 1 ? skill[i] : 0.5)) };
   }
   return { state, race };
@@ -193,7 +193,7 @@ export const inputBits = (d: Uint8Array, back: number): number => d[7 + back] & 
 type Codec = { off: number; kind: 'pos' | 'vel' | 'spin' | 'prog' | 'seg' | 'byte' | 'timer' | 'exact' | 'f32' };
 const FIXED: Codec[] = [], SPARSE: Codec[] = [];
 // 'exact': rounding would move the respawn by a tick, which is a visible jump. All three are 0 while rolling.
-const KIND: Record<string, Codec['kind']> = { X: 'pos', Y: 'pos', Z: 'pos', VX: 'vel', VY: 'vel', VZ: 'vel', WX: 'spin', WY: 'spin', WZ: 'spin', PROG: 'prog', SAFE: 'seg', SEG: 'seg', HIGH: 'prog', AIR: 'exact', LOST: 'exact', BOOST: 'timer', GHOST: 'timer', AGAIN: 'exact', STUCK: 'exact', STALL: 'timer', FINISH: 'f32', FALLS: 'byte' };
+const KIND: Record<string, Codec['kind']> = { X: 'pos', Y: 'pos', Z: 'pos', VX: 'vel', VY: 'vel', VZ: 'vel', WX: 'spin', WY: 'spin', WZ: 'spin', PROG: 'prog', SAFE: 'seg', SEG: 'seg', HIGH: 'prog', AIR: 'exact', LOST: 'exact', BOOST: 'timer', GHOST: 'timer', AGAIN: 'exact', DASH: 'timer', STUCK: 'exact', STALL: 'timer', FINISH: 'f32', FALLS: 'byte' };
 {
   const named = new Set<number>();
   for (const [name, off] of Object.entries(F) as [string, number][]) {

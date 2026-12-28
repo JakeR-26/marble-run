@@ -62,6 +62,7 @@ export class Fx {
         const n = 4 + Math.round(10 * k);
         for (let q = 0; q < n; q++) { const a = ((q + this.rnd() * 0.6) / n) * PI2, s = 2.5 + 5 * k; this.add(x + Math.cos(a) * 0.4, y - 0.4, z + Math.sin(a) * 0.4, Math.cos(a) * s, 0.7 + this.rnd(), Math.sin(a) * s, DUST, 0.12 + 0.08 * k, 1.1, 0.6, 0.45, -0.5, 4, 0); } break;
       }
+      case 'dash': for (let q = 0; q < 12; q++) { const a = (q + this.rnd()) / 12 * PI2, v = 2.5 + 2 * this.rnd(); this.add(x + Math.cos(a) * 0.4, y - 0.3 + 0.5 * this.rnd(), z + Math.sin(a) * 0.4, Math.cos(a) * v, 0.6, Math.sin(a) * v, WHITE, 0.14, 1.1, 0.6, 0.34, 0, 3, 0); } break;
       case 'pad': {
         const l = this.last, o = i * 7, s = Math.hypot(l[o + 3], l[o + 4], l[o + 5]) || 1, dx = l[o + 3] / s, dy = l[o + 4] / s, dz = l[o + 5] / s;
         for (let q = 0; q < 14; q++) { const a = (q / 14) * PI2, sx = -dz * Math.cos(a) * 0.6, sy = Math.abs(Math.sin(a)) * 0.6 - 0.25, sz = dx * Math.cos(a) * 0.6, b = this.rnd() * 1.6, v = s * (0.25 + 0.35 * this.rnd()); this.add(x + sx - dx * b, y + sy - dy * b, z + sz - dz * b, dx * v, dy * v, dz * v, q % 3 ? FIRE : AQUA, 0.09, -0.6, 1, 0.4, 0, 1, 0); } break;

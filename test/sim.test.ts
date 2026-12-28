@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, STRIDE, F, SIZES, TUNE, steerForce } from '../src/sim/world.ts';
+import { World, STRIDE, F, SIZES, TUNE, hopHeight, rechargeTime, steerForce } from '../src/sim/world.ts';
 import { botInput } from '../src/sim/bot.ts';
 import { TrackBuilder, Turtle, type Shape } from '../src/track/builder.ts';
 import { demo } from '../src/track/tracks/demo.ts';
@@ -8,7 +8,7 @@ import { pistonUp, trapOpen } from '../src/sim/motion.ts';
 import { getTrack } from '../src/track/tracks/index.ts';
 import { cannonShot } from '../src/track/tracks/parts.ts';
 import { stickBits } from '../src/ui/joystick.ts';
-import { DT, STATUS, START, MARBLE_R, IN_BOOST, IN_BRAKE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, type Pad, type Track } from '../src/types.ts';
+import { DT, STATUS, START, MARBLE_R, IN_BOOST, IN_BRAKE, IN_DASH, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, type Pad, type Track } from '../src/types.ts';
 
 const LOG = !!process.env.LOG, log = (...a: unknown[]) => { if (LOG) console.log('   ', ...a); };
 const G = TUNE.gravity, tuned = <T>(over: Partial<typeof TUNE>, f: () => T): T => { const old = { ...TUNE }; Object.assign(TUNE, over); try { return f(); } finally { Object.assign(TUNE, old); } };
@@ -302,11 +302,33 @@ test('gadgets and slipstream replay identically from a bare state', () => {
   assert.ok(drafts > 100, 'the slipstream was in use'); assert.ok(ends.size >= 3, `got past the cannons: ${ends.size}`);
 });
 
-test('hop: nearly half a metre, more for small and less for large, once per press, none off a wall', () => {
+test('hop: over half a metre, once per press', () => {
   const t = make({ ...BOARD, slope: 6 }, (q) => q.straight(200)), w = new World(t, 1); put(w, 0, over(t, 0, 15), along(t, 0, 15, 8)); for (let k = 0; k < 30; k++) w.step();
   w.inputs[0] = IN_HOP; w.events.length = 0; let top = 0; for (let k = 0; k < 240; k++) { w.step(); const g = gapTo(w, 0, 0); if (g < 8) top = Math.max(top, g); }
-  assert.equal(w.events.filter((e) => e.type === 'hop').length, 1, 'holding the key is one hop'); assert.ok(top - MARBLE_R > 0.35 && top - MARBLE_R < 0.6, 'height ' + (top - MARBLE_R));
+  assert.equal(w.events.filter((e) => e.type === 'hop').length, 1, 'holding the key is one hop'); assert.ok(top - MARBLE_R > 0.5 && top - MARBLE_R < 0.65, 'height ' + (top - MARBLE_R));
   w.inputs[0] = 0; w.step(); w.step(); w.inputs[0] = IN_HOP; w.step(); assert.equal(w.events.filter((e) => e.type === 'hop').length, 2, 'and again after letting go');
+});
+
+test('every size hops to the same height, the larger the sooner down again; the slider goes from none to three times as high', () => {
+  const t = make({ ...BOARD, slope: 6 }, (q) => q.straight(200)), leap = (z: 'small' | 'medium' | 'large', x: number) => { const w = new World(t, 1); w.setSize(0, z); w.hopUp = hopHeight(x); put(w, 0, over(t, 0, 15, 0, SIZES[z].r), along(t, 0, 15, 8)); for (let k = 0; k < 20; k++) w.step(); w.inputs[0] = IN_HOP; let top = 0, air = 0; for (let k = 0; k < 130; k++) { w.step(); top = Math.max(top, gapTo(w, 0, 0) - SIZES[z].r); if (w.s[F.AIR] > 0) air++; } return { top, air }; };
+  const [a, b, c] = (['small', 'medium', 'large'] as const).map((z) => leap(z, 0.5)); for (const q of [a, b, c]) assert.ok(Math.abs(q.top - TUNE.hop) < 0.06, 'height ' + q.top); assert.ok(a.air > b.air + 3 && b.air > c.air + 2, [a.air, b.air, c.air].join());
+  assert.ok(leap('medium', 0).top < 0.03); assert.ok(Math.abs(leap('large', 1).top - 3 * TUNE.hop) < 0.12);
+});
+
+/** Marble 0 dashes right: how far to the side and how much further along that takes it, against not dashing. */
+function lunge(z: 'small' | 'medium' | 'large', v: number, hop = false, recharge = TUNE.dashEvery) {
+  const t = make({ R: 400, left: 25, right: 25, railL: 0, railR: 0, slope: 9 }, (q) => q.straight(200)), run = (bits: number, till = 10) => { const w = new World(t, 1); w.setSize(0, z); w.recharge = recharge; put(w, 0, over(t, 0, 15, 0, SIZES[z].r), along(t, 0, 15, v)); w.s[F.DASH] = 0; for (let k = 0; k < 200; k++) { w.inputs[0] = (hop && k < 3 ? IN_HOP : 0) | (k > 3 && k < till ? bits : 0); w.step(); } return { x: w.s[0], z: Math.hypot(w.s[1] - 200, w.s[2]), n: w.events.filter((e) => e.type === 'dash').length }; };
+  const a = run(0), b = run(IN_DASH | IN_RIGHT), c = run(IN_RIGHT); return { side: Math.abs(b.x - c.x), on: b.z - a.z, n: run(IN_DASH | IN_RIGHT, 200).n };
+}
+test('dash: small goes furthest, faster means less sideways and more forwards, further in the air, once per press', () => {
+  const at = (v: number, hop = false) => (['small', 'medium', 'large'] as const).map((z) => lunge(z, v, hop)), slow = at(4), fast = at(24), air = at(12, true);
+  for (const q of [slow, fast, air]) assert.ok(q[0].side > q[1].side * 1.1 && q[1].side > q[2].side * 1.05, q.map((e) => e.side.toFixed(2)).join());
+  slow.forEach((q, i) => { assert.ok(q.side > 1.5 && q.side < 4, 'side ' + q.side); assert.ok(fast[i].side < q.side * 0.9); assert.ok(fast[i].on > q.on + 0.8, 'forwards ' + fast[i].on); assert.ok(air[i].side > q.side * 1.2); assert.equal(q.n, 1, 'holding the key is one dash'); });
+  assert.equal(lunge('medium', 8, false, 0).n, 0, 'the slider at none'); assert.equal(rechargeTime(0), 0); assert.equal(rechargeTime(0.5), TUNE.dashEvery); assert.equal(rechargeTime(1), 1);
+});
+test('a dash into somebody: the large marble shoves hardest, the large one gives least', () => {
+  const t = make({ R: 400, left: 25, right: 25, railL: 0, railR: 0, slope: 9 }, (q) => q.straight(200)), shove = (a: 'small' | 'large', b: 'small' | 'medium' | 'large') => { const w = new World(t, 2); w.setSize(0, a); w.setSize(1, b); put(w, 0, over(t, 0, 15, 0, SIZES[a].r), along(t, 0, 15, 15)); put(w, 1, over(t, 0, 15.5, 1.8, SIZES[b].r), along(t, 0, 15, 15)); w.s[F.DASH] = 0; const x = w.s[STRIDE]; for (let k = 0; k < 120; k++) { w.inputs[0] = k < 4 ? IN_DASH | IN_RIGHT : 0; w.step(); } return Math.abs(w.s[STRIDE] - x); };
+  assert.ok(shove('large', 'medium') > 1.4 * shove('small', 'medium'), shove('large', 'medium') + ' ' + shove('small', 'medium')); assert.ok(shove('small', 'small') > shove('small', 'large'));
 });
 
 test('steering slider: nothing at 0, the old feel at 0.5, three times that at 1', () => {

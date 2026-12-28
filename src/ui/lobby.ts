@@ -7,6 +7,7 @@ import { lineup } from './lineup.ts';
 import { thumb, thumbCanvas } from './marble.ts';
 import { cardName } from './match.ts';
 import { cleanName } from './store.ts';
+import { rechargeTime } from '../sim/world.ts';
 
 async function copy(s: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(s); return true; } catch { /* file:// or no permission */ }
@@ -37,11 +38,17 @@ export function lobby(ctx: Ctx) {
   const L = lineup(ctx, { aim: () => aim, open: (i) => browse(i), pool: () => ({ cards: aim < 0 ? [...CATALOG] : B.pool(), filtered: aim >= 0 && B.filtered }) });
   function browse(i: number) { if (i >= 0 && !S()?.isHost) return; const was = aim; aim = i; left.hidden = i >= 0; root.classList.toggle('browsing', i >= 0); if (i < 0) { B.hide(); if (was >= 0) start.focus({ preventScroll: true }); } else if (was < 0) B.show(); sync(); if (i >= 0) L.reveal(i); }
   const bots = stepper('Bots up to', 0, MAX_PLAYERS, (n) => (n < 2 ? 'No bots' : String(n)), (n) => S()?.setBots(n === 1 ? (S()!.state.bots ? 0 : 2) : n)); // one racer is no race
-  const steer = h('input', { id: 'mr-steer', type: 'range', min: '0', max: '1', step: '0.05', on: { input: () => { steerSays(+steer.value); }, change: () => { S()?.setSteer(+steer.value); ctx.hooks.sound?.('pick'); } } }), steerOut = h('output'), steerRow = h('div.steer', null, h('label', { htmlFor: 'mr-steer' }, 'Steering'), steer, steerOut);
-  const steerSays = (v: number) => { steer.style.setProperty('--v', v * 100 + '%'); text(steerOut, v.toFixed(2).replace(/0$/, '') + (v === 0 ? ', none' : v < 0.45 ? ', less' : v <= 0.55 ? ', normal' : v < 0.95 ? ', more' : ', most')); };
+  /** One of the host's sliders for how the marbles behave; everybody else sees only what it says. */
+  const slide = (key: 'steer' | 'hop' | 'dash', label: string, says: (v: number) => string) => {
+    const el = h('input', { id: 'mr-' + key, type: 'range', min: '0', max: '1', step: '0.05', on: { input: () => { say(+el.value); }, change: () => { S()?.setFeel({ [key]: +el.value }); ctx.hooks.sound?.('pick'); } } }), out = h('output');
+    const say = (v: number) => { el.style.setProperty('--v', v * 100 + '%'); text(out, says(v)); };
+    return { row: h('div.steer', null, h('label', { htmlFor: 'mr-' + key }, label), el, out), set(v: number, hst: boolean) { el.hidden = !hst; if (document.activeElement !== el || !hst || +el.value === v) { el.value = String(v); say(v); } } };
+  };
+  const amount = (v: number) => v.toFixed(2).replace(/0$/, '') + (v === 0 ? ', none' : v < 0.45 ? ', less' : v <= 0.55 ? ', normal' : v < 0.95 ? ', more' : ', most');
+  const steer = slide('steer', 'Steering', amount), hop = slide('hop', 'Jump height', amount), dash = slide('dash', 'Dash recharge', (v) => (v === 0 ? 'No dashing' : 'Every ' + rechargeTime(v).toFixed(1).replace('.0', '') + ' s'));
   const start = button('Start the race', 'green big', () => S()?.start(), { 'data-snd': 'start' }), ready = button('I\u2019m ready', 'green big', () => { const s = S(), me = s?.state.players.find((p) => p.slot === s.mySlot); if (s) s.setReady(!me?.ready); }), note = h('p.note');
   const left = h('div.left', null, h('header', null, codeWrap, soloHead), h('ul.tray', null, ...seats.map((s) => s.el)),
-      h('nav', null, button('Leave', 'white', () => ctx.leave(), { 'data-snd': 'back' }), button('Customise', 'blue', () => ctx.customise()), button('Settings', 'white', () => ctx.pause()), bots.root, count), steerRow);
+      h('nav', null, button('Leave', 'white', () => ctx.leave(), { 'data-snd': 'back' }), button('Customise', 'blue', () => ctx.customise()), button('Settings', 'white', () => ctx.pause()), bots.root, count), h('div.feel', null, steer.row, hop.row, dash.row));
   const root = h('section.screen.lobby', { attr: { 'aria-label': 'Lobby' } }, left, B.root, h('div.panel', null, L.root, h('div.foot', null, note, start, ready)));
 
   function sync() {
@@ -58,7 +65,7 @@ export function lobby(ctx: Ctx) {
     });
     text(count, solo ? '' : people.length + ' of ' + MAX_PLAYERS + ' here');
     if (!hst && aim >= 0) return browse(-1); if (aim > st.playlist.length) aim = st.playlist.length; L.sync(); B.sync();
-    bots.set(st.bots, hst); root.classList.toggle('poll', st.voting); if (st.voting && aim >= 0) return browse(-1); steer.hidden = !hst; if (document.activeElement !== steer || !hst || +steer.value === st.steer) { steer.value = String(st.steer); steerSays(st.steer); } text(start.firstChild!, st.rounds > 1 ? 'Start the match' : 'Start the race'); start.hidden = !hst; start.disabled = st.drawn >= 0; ready.hidden = hst;
+    bots.set(st.bots, hst); root.classList.toggle('poll', st.voting); if (st.voting && aim >= 0) return browse(-1); steer.set(st.steer, hst); hop.set(st.hop, hst); dash.set(st.dash, hst); text(start.firstChild!, st.rounds > 1 ? 'Start the match' : 'Start the race'); start.hidden = !hst; start.disabled = st.drawn >= 0; ready.hidden = hst;
     const me = st.players.find((p) => p.slot === s.mySlot), guests = people.filter((p) => !p.host), set = guests.filter((p) => p.ready).length;
     text(ready.firstChild!, me?.ready ? 'Hang on, not ready' : 'I\u2019m ready'); ready.classList.toggle('green', !me?.ready); ready.classList.toggle('blue', !!me?.ready);
     text(note, hst ? (solo ? '' : !guests.length ? 'Nobody else yet. You can still race.' : set === guests.length ? 'Everyone\u2019s ready' : set + ' of ' + guests.length + ' ready') : me?.ready ? 'Waiting for the host to start' : st.voting ? 'Vote for a track, then say you\u2019re ready' : 'The host picks the tracks'); note.hidden = !note.textContent;

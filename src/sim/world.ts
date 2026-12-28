@@ -1,15 +1,16 @@
 import type { Obstacle, Pad, Track, SimEvent, SimEventType, Ribbon } from '../types.ts';
 import type { SizeId } from '../types.ts';
-import { DT, EASE_STEPS, MARBLE_R, IN_BOOST, IN_BRAKE, IN_EASE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, STATUS, TICK_RATE } from '../types.ts';
+import { DT, EASE_STEPS, MARBLE_R, IN_BOOST, IN_BRAKE, IN_DASH, IN_EASE, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, STATUS, TICK_RATE } from '../types.ts';
 import { groundHeight } from '../render/scenery.ts';
 import { TrackIndex } from '../track/query.ts';
 import { flipperAngle, flipperRate, pistonUp, trapOpen } from './motion.ts';
 
 /** All feel knobs in one place. */
 export const TUNE = {
-  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** speed of the hop (m/s, nearly half a metre up) and the least time between two */ hop: 4.5, hopEvery: 0.6, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
+  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** height of the hop (m), the same for everybody, and the least time between two */ hop: 0.6, hopEvery: 0.6,
+  /** seconds between two dashes, and before the first */ dashEvery: 3, dashFirst: 2, /** at this speed a dash is as much forward as sideways */ dashTurn: 28, /** how much of the forward part counts: it is for dodging, not for speeding */ dashOn: 0.35, /** a dash goes full out for this long (s), then the marble bites again: per second, on the ground only */ dashFull: 0.18, dashGrip: 4.5, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
   restitution: 0.22, bounceMin: 2.2, friction: 0.55, lateralDamp: 0.35, pivotDamp: 0.8,
-  marbleRest: 0.85, marbleRestMin: 0.8, /** extra bump speed when marbles knock, eased in with impact */ marbleKick: 1.6, marbleFriction: 0.08, pegRest: 0.45, bumperSpeed: 9,
+  marbleRest: 0.85, marbleRestMin: 0.8, /** extra bump speed when marbles knock, eased in with impact */ marbleKick: 1.6, /** and this much more from a dash */ dashKick: 5, marbleFriction: 0.08, pegRest: 0.45, bumperSpeed: 9,
   shell: 0.18, fallDelay: 0.7, maxAir: 7, stuckTime: 3.0, stuckSpeed: 0.7, stallTime: 7, /** slipstream: pull (m/s2) towards a marble ahead, reach in metres */ draft: 3.2, draftReach: 9, /** the further behind the leader, the better a marble rolls: up to this many m/s2 */ catchUp: 0.6, catchFrom: 25, catchFull: 160, respawnSpeed: 4.5, ghostTime: 0.05, /** least time between two resets */ resetEvery: 1, /** off the track: what the ground takes off per second (m/s) */ dirt: 3, maxSpeed: 48,
 };
 /**
@@ -18,19 +19,24 @@ export const TUNE = {
  * AIR: seconds since the last surface contact (0 = rolling). LOST: seconds since falling off. HIGH: progress high-water mark,
  * STALL: seconds without real gain on HIGH, TRY: respawns in a row without getting anywhere (decays with progress).
  * HOP: seconds until the next hop is allowed; held above 0 while the key stays down. AGAIN: seconds until the next reset is allowed.
+ * DASH: seconds until the next dash, like HOP. DX, DY, DZ: what is left of the sideways speed the last dash lent; the ground takes it back, the air does not.
  * Off the track (LOST > 0) nothing puts a marble back except the reset key, coming to rest, or falling out of the world: until then any track it touches takes it in again.
  */
-export const F = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, WX: 6, WY: 7, WZ: 8, PROG: 9, SAFE: 10, AIR: 11, LOST: 12, BOOST: 13, GHOST: 14, STUCK: 15, STATUS: 16, FINISH: 17, FALLS: 18, SEG: 19, HIGH: 20, STALL: 21, TRY: 22, HOP: 23, AGAIN: 24 } as const;
-export const STRIDE = 25;
+export const F = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, WX: 6, WY: 7, WZ: 8, PROG: 9, SAFE: 10, AIR: 11, LOST: 12, BOOST: 13, GHOST: 14, STUCK: 15, STATUS: 16, FINISH: 17, FALLS: 18, SEG: 19, HIGH: 20, STALL: 21, TRY: 22, HOP: 23, AGAIN: 24, DASH: 25, DX: 26, DY: 27, DZ: 28 } as const;
+export const STRIDE = 29;
 const Rm = MARBLE_R, sqrt = Math.sqrt;
+/** Height of a hop (m) for a setting of the host's slider: 0 at 0, TUNE.hop at 0.5, three times that at 1. */
+export const hopHeight = (x: number) => Math.round(TUNE.hop * 3 * Math.max(0, Math.min(1, x)) ** 1.585 * 1000) / 1000;
+/** Seconds between dashes for a setting of the host's slider: 9 at the slow end, TUNE.dashEvery at 0.5, 1 at the quick end; 0 at 0, which means no dashing at all. */
+export const rechargeTime = (x: number) => (x <= 0 ? 0 : Math.round(TUNE.dashEvery * 9 ** (0.5 - Math.min(1, x)) * 100) / 100);
 /** Side push (m/s2) for a setting of the host's slider: 0 at 0, TUNE.steer at the default 0.5, three times that at 1. */
 export const steerForce = (x: number) => Math.round(TUNE.steer * 3 * Math.max(0, Math.min(1, x)) ** 1.585 * 1000) / 1000;
 /**
- * The three marbles. r: radius, m: mass (only counts in knocks), turn / hop: times the usual push and jump, drag: times the usual air drag, on the ground only, so that jumps and cannons carry everybody equally far; go: times the usual pull after a respawn.
- * Small ones turn and hop best but get shoved about and run out of puff on fast stretches; large ones are the other way round. Drag is what evens out their average finishing times.
+ * The three marbles. r: radius, m: mass (only counts in knocks), turn: times the usual push, dash: speed of a dash (m/s), fall: times gravity during a hop, so all reach the same height and the heavy one is down again sooner, drag: times the usual air drag, on the ground only, so that jumps and cannons carry everybody equally far; go: times the usual pull after a respawn.
+ * Small ones turn best, dash and hop furthest (often further than meant), but get shoved about and run out of puff on fast stretches; large ones are the other way round. Drag is what evens out their average finishing times.
  */
-export const SIZES: Record<SizeId, { r: number; m: number; turn: number; hop: number; drag: number; go: number }> = {
-  small: { r: 0.42, m: 0.6, turn: 1.3, hop: 1.15, drag: 1.22, go: 1.2 }, medium: { r: MARBLE_R, m: 1, turn: 1, hop: 1, drag: 1, go: 1 }, large: { r: 0.6, m: 1.75, turn: 0.75, hop: 0.85, drag: 0.65, go: 0.9 },
+export const SIZES: Record<SizeId, { r: number; m: number; turn: number; dash: number; fall: number; drag: number; go: number }> = {
+  small: { r: 0.42, m: 0.6, turn: 1.3, dash: 9, fall: 0.8, drag: 1.22, go: 1.2 }, medium: { r: MARBLE_R, m: 1, turn: 1, dash: 7.5, fall: 1, drag: 1, go: 1 }, large: { r: 0.6, m: 1.75, turn: 0.75, dash: 6.5, fall: 1.2, drag: 0.65, go: 0.9 },
 };
 export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large'];
 const R_MAX = 0.6;
@@ -47,6 +53,7 @@ export class World {
   s: Float64Array; q: Float64Array; // q: visual orientation quaternion xyzw per marble (local, not synced)
   inputs: Uint8Array; tick = 0; startTick = 0;
   /** side push of left and right, see steerForce(); the same for everybody */ steer = TUNE.steer;
+  /** how high marbles hop, see hopHeight(), and how long a dash takes to come back, see rechargeTime() */ hopUp = TUNE.hop; recharge = TUNE.dashEvery;
   /** per marble, set before the start: see SIZES */ rad: Float64Array; private kind: (typeof SIZES)[SizeId][];
   events: SimEvent[] = []; emitEvents = true;
   /** contact info of the last step, for camera/fx: 1 if touching a ribbon, and the up normal. Output only. */
@@ -70,11 +77,11 @@ export class World {
   }
   setSize(i: number, size: SizeId) { this.kind[i] = SIZES[size] ?? SIZES.medium; this.rad[i] = this.kind[i].r; }
   /** Same marbles and rules as in another world on this track. */
-  like(w: World) { this.startTick = w.startTick; this.steer = w.steer; this.rad.set(w.rad); this.kind = w.kind.slice(); return this; }
+  like(w: World) { this.startTick = w.startTick; this.steer = w.steer; this.hopUp = w.hopUp; this.recharge = w.recharge; this.rad.set(w.rad); this.kind = w.kind.slice(); return this; }
   /** Put marble i on grid spot `spot`, held until startTick. */
   place(i: number, spot: number) {
     const o = i * STRIDE, s = this.s, p = this.track.spawns[spot % this.track.spawns.length];
-    s.fill(0, o, o + STRIDE); s[o] = p[0]; s[o + 1] = p[1] + (this.rad[i] - Rm) * 1.1; s[o + 2] = p[2]; s[o + F.STATUS] = STATUS.HELD;
+    s.fill(0, o, o + STRIDE); s[o] = p[0]; s[o + 1] = p[1] + (this.rad[i] - Rm) * 1.1; s[o + 2] = p[2]; s[o + F.STATUS] = STATUS.HELD; s[o + F.DASH] = TUNE.dashFirst;
     this.q.fill(0, i * 4, i * 4 + 4); this.q[i * 4 + 3] = 1; this.normal.fill(0, i * 3, i * 3 + 3); this.normal[i * 3 + 1] = 1; this.grounded[i] = 1;
   }
   private ev(type: SimEventType, i: number, j: number, strength: number) {
@@ -102,13 +109,40 @@ export class World {
     for (let i = 0; i < n; i++) if (s[i * STRIDE + F.STATUS] !== STATUS.HELD) { this.obstacles(i, time); this.ribbons(i); this.bookkeep(i); }
   }
 
-  /** Off the surface under the marble, worked out from the state alone (the normal of the last contact is not part of it). Not off steep walls and ceilings. */
-  private hop(i: number, o: number) {
+  private readonly face = new Float64Array(3);
+  /** Which way the surface under the marble faces, into `face`; worked out from the state alone (the normal of the last contact is not part of it). */
+  private facing(o: number) {
     const s = this.s, seg = s[o + F.SEG], r = this.track.ribbons[this.index.segRibbon[seg]], a = 3 * this.index.segI[seg], P = r.P, N = r.N, U = r.U, R = r.R[this.index.segI[seg]];
     const px = s[o] - P[a], py = s[o + 1] - P[a + 1], pz = s[o + 2] - P[a + 2], x = -(px * N[a] + py * N[a + 1] + pz * N[a + 2]), y = R - (px * U[a] + py * U[a + 1] + pz * U[a + 2]), l = sqrt(x * x + y * y) || 1;
-    const nx = (N[a] * x + U[a] * y) / l, ny = (N[a + 1] * x + U[a + 1] * y) / l, nz = (N[a + 2] * x + U[a + 2] * y) / l; if (ny < 0.4) return;
-    const d = TUNE.hop * this.kind[i].hop - (s[o + 3] * nx + s[o + 4] * ny + s[o + 5] * nz); s[o + F.HOP] = TUNE.hopEvery; if (d <= 0) return;
-    s[o + 3] += nx * d; s[o + 4] += ny * d; s[o + 5] += nz * d; this.ev('hop', i, -1, TUNE.hop);
+    const f = this.face; f[0] = (N[a] * x + U[a] * y) / l; f[1] = (N[a + 1] * x + U[a + 1] * y) / l; f[2] = (N[a + 2] * x + U[a + 2] * y) / l; return f;
+  }
+  /** Straight off the surface. Not off steep walls and ceilings. */
+  private hop(i: number, o: number) {
+    const s = this.s, f = this.facing(o), nx = f[0], ny = f[1], nz = f[2], G = TUNE.gravity * this.kind[i].fall, v = sqrt(2 * G * this.hopUp); if (ny < 0.4 || v === 0) return;
+    const d = v - (s[o + 3] * nx + s[o + 4] * ny + s[o + 5] * nz); s[o + F.HOP] = Math.max(TUNE.hopEvery, (2 * v) / G + 0.1); if (d <= 0) return;
+    s[o + 3] += nx * d; s[o + 4] += ny * d; s[o + 5] += nz * d; this.ev('hop', i, -1, v);
+  }
+  /**
+   * A shove to one side (1 right, -1 left), along the surface or level when in the air. At a crawl it goes straight sideways; the faster the marble,
+   * the more of it turns into the way it is going already, so at speed it comes out as a shallow diagonal. The sideways part is only lent: see grip().
+   */
+  private dash(i: number, o: number, side: number, g: boolean) {
+    const s = this.s, k = 3 * this.index.segI[s[o + F.SEG]], T = this.track.ribbons[this.index.segRibbon[s[o + F.SEG]]].T; let nx = 0, ny = 1, nz = 0; if (g) { const f = this.facing(o); nx = f[0]; ny = f[1]; nz = f[2]; }
+    let fx = s[o + 3], fy = s[o + 4], fz = s[o + 5], v = fx * nx + fy * ny + fz * nz; fx -= nx * v; fy -= ny * v; fz -= nz * v; let l = sqrt(fx * fx + fy * fy + fz * fz); const sp = l;
+    if (l <= 1.5) { fx = T[k]; fy = T[k + 1]; fz = T[k + 2]; v = fx * nx + fy * ny + fz * nz; fx -= nx * v; fy -= ny * v; fz -= nz * v; l = sqrt(fx * fx + fy * fy + fz * fz) || 1; }
+    fx /= l; fy /= l; fz /= l; const D = this.kind[i].dash, t = sp / TUNE.dashTurn, c = 1 / sqrt(1 + t * t), a = D * c * side, on = D * c * t * TUNE.dashOn;
+    const dx = (fy * nz - fz * ny) * a, dy = (fz * nx - fx * nz) * a, dz = (fx * ny - fy * nx) * a;
+    s[o + 3] += dx + fx * on; s[o + 4] += dy + fy * on; s[o + 5] += dz + fz * on;
+    if (g) { const R = this.rad[i]; s[o + 6] += (ny * dz - nz * dy) / R; s[o + 7] += (nz * dx - nx * dz) / R; s[o + 8] += (nx * dy - ny * dx) / R; } // already rolling that way, or the friction would eat a third of it
+    s[o + F.DX] = dx; s[o + F.DY] = dy; s[o + F.DZ] = dz; s[o + F.DASH] = this.recharge; this.ev('dash', i, -1, D);
+  }
+  /** After a dash the marble bites again: what the dash lent sideways goes, unless a wall or another marble has had it already. */
+  private grip(i: number, o: number, g: boolean) {
+    const s = this.s, x = s[o + F.DX], y = s[o + F.DY], z = s[o + F.DZ], l2 = x * x + y * y + z * z; if (l2 === 0 || s[o + F.DASH] > this.recharge - TUNE.dashFull) return;
+    const k = 3 * this.index.segI[s[o + F.SEG]], T = this.track.ribbons[this.index.segRibbon[s[o + F.SEG]]].T, t = x * T[k] + y * T[k + 1] + z * T[k + 2], sx = x - T[k] * t, sy = y - T[k + 1] * t, sz = z - T[k + 2] * t, q = sx * sx + sy * sy + sz * sz; // across the track only, wherever that points by now
+    const have = q > 0 ? (s[o + 3] * sx + s[o + 4] * sy + s[o + 5] * sz) / q : 0; if (l2 < 0.04 || (g && have <= 0)) { s[o + F.DX] = s[o + F.DY] = s[o + F.DZ] = 0; return; }
+    const m = (g ? TUNE.dashGrip : 0.5) * DT; if (g) { const f = Math.min(m, have); s[o + 3] -= sx * f; s[o + 4] -= sy * f; s[o + 5] -= sz * f; const n = this.facing(o), h = f / this.rad[i]; s[o + 6] -= (n[1] * sz - n[2] * sy) * h; s[o + 7] -= (n[2] * sx - n[0] * sz) * h; s[o + 8] -= (n[0] * sy - n[1] * sx) * h; }
+    s[o + F.DX] = x * (1 - m); s[o + F.DY] = y * (1 - m); s[o + F.DZ] = z * (1 - m);
   }
 
   private integrate(i: number) {
@@ -123,15 +157,19 @@ export class World {
         const d = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn * (g ? 1 : TUNE.airSteer) * DT;
         vx -= fz * d; vz += fx * d; // right = T x up
       }
-      if (inp & IN_BRAKE && g && sp > 0.5) { const m = 1 - (TUNE.brake * DT) / sp; vx *= m; vy *= m; vz *= m; }
+      if ((inp & IN_DASH) === IN_BRAKE && g && sp > 0.5) { const m = 1 - (TUNE.brake * DT) / sp; vx *= m; vy *= m; vz *= m; }
       if (inp & IN_BOOST && g && s[o + F.BOOST] > 0 && sp < TUNE.boostMaxSpeed) { const a = TUNE.boost * size.go * DT; vx += T[k] * a; vy += T[k + 1] * a; vz += T[k + 2] * a; s[o + F.BOOST] -= DT * 0.75; }
     }
     s[o + 3] = vx; s[o + 4] = vy; s[o + 5] = vz;
     if (s[o + F.HOP] > 0) s[o + F.HOP] = Math.max(inp & IN_HOP ? DT : 0, s[o + F.HOP] - DT);
     else if (inp & IN_HOP && g && st === STATUS.RACING) this.hop(i, o);
+    const side = (inp & IN_RESET) === IN_RIGHT ? 1 : (inp & IN_RESET) === IN_LEFT ? -1 : 0, dash = (inp & IN_DASH) === IN_DASH;
+    if (s[o + F.DASH] > 0) s[o + F.DASH] = Math.max(dash ? DT : 0, s[o + F.DASH] - DT);
+    else if (dash && side !== 0 && this.recharge > 0 && (st === STATUS.RACING || st === STATUS.FALLING)) this.dash(i, o, side, g);
+    this.grip(i, o, g);
     vx = s[o + 3]; vy = s[o + 4]; vz = s[o + 5];
     if (s[o + F.BOOST] > 0) s[o + F.BOOST] = sp > TUNE.boostMaxSpeed + 1 ? 0 : Math.max(0, s[o + F.BOOST] - DT * 0.25); // goes stale slowly when unused, and at once when rolling fast again
-    vy -= TUNE.gravity * DT;
+    vy -= TUNE.gravity * (!g && s[o + F.HOP] > 1.5 * DT ? size.fall : 1) * DT;
     let m = 1 - TUNE.drag * (g ? size.drag : 1) * sp * DT;
     if (g && sp > 0.01) m -= ((st === STATUS.FINISHED ? 3 : TUNE.roll) * DT) / sp;
     if (st === STATUS.FINISHED) m -= 1.2 * DT;
@@ -182,7 +220,8 @@ export class World {
         const ma = kind[i].m, mb = kind[j].m, sa = (2 * mb) / (ma + mb), sb = 2 - sa, pa = pen * sa, pb = pen * sb;
         s[a] -= nx * pa; s[a + 1] -= ny * pa; s[a + 2] -= nz * pa; s[b] += nx * pb; s[b + 1] += ny * pb; s[b + 2] += nz * pb;
         const rx = s[b + 3] - s[a + 3], ry = s[b + 4] - s[a + 4], rz = s[b + 5] - s[a + 5], rv = rx * nx + ry * ny + rz * nz; if (rv >= 0) continue;
-        const hard = -rv - TUNE.marbleRestMin, J = (hard > 0 ? -rv * (1 + TUNE.marbleRest) + TUNE.marbleKick * Math.min(1, hard / 2) : -rv) / 2;
+        const hard = -rv - TUNE.marbleRestMin, da = s[a + F.DX] * nx + s[a + F.DY] * ny + s[a + F.DZ] * nz, db = -(s[b + F.DX] * nx + s[b + F.DY] * ny + s[b + F.DZ] * nz), dash = Math.min(1, Math.max(0, da, db) / 3); // a dash into somebody counts for more than the speed alone
+        const J = (hard > 0 ? -rv * (1 + TUNE.marbleRest) + (TUNE.marbleKick + TUNE.dashKick * dash) * Math.min(1, hard / 2) : -rv) / 2;
         // rub: relative velocity of the two surfaces where they touch, J acts equally and oppositely
         const ra = rad[i], rb = rad[j], wx = s[a + 6] * ra + s[b + 6] * rb, wy = s[a + 7] * ra + s[b + 7] * rb, wz = s[a + 8] * ra + s[b + 8] * rb;
         const tx = rx - rv * nx - (wy * nz - wz * ny), ty = ry - rv * ny - (wz * nx - wx * nz), tz = rz - rv * nz - (wx * ny - wy * nx), tl = sqrt(tx * tx + ty * ty + tz * tz);
@@ -461,7 +500,7 @@ export class World {
       if (r.prog[e] < this.track.length - 3) g = this.prep.spot[Math.min(ix.base[r.id] + r.n - 2, ix.base[r.id] + e + BACK)];
     }
     this.setAt(i, g);
-    s[o + F.PROG] = s[o + F.HIGH] = this.track.ribbons[ix.segRibbon[g]].prog[ix.segI[g]]; s[o + F.SAFE] = g; s[o + F.LOST] = 0; s[o + F.STUCK] = 0; s[o + F.STALL] = 0; s[o + F.TRY] = tr + (real ? 1 : 0); s[o + F.AGAIN] = TUNE.resetEvery;
+    s[o + F.PROG] = s[o + F.HIGH] = this.track.ribbons[ix.segRibbon[g]].prog[ix.segI[g]]; s[o + F.SAFE] = g; s[o + F.LOST] = 0; s[o + F.STUCK] = 0; s[o + F.STALL] = 0; s[o + F.TRY] = tr + (real ? 1 : 0); s[o + F.AGAIN] = TUNE.resetEvery; s[o + F.DX] = s[o + F.DY] = s[o + F.DZ] = 0;
     s[o + F.BOOST] = TUNE.boostTime; s[o + F.STATUS] = STATUS.RACING; s[o + F.FALLS]++;
     this.ev('respawn', i, -1, 1);
   }
