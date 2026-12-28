@@ -12,8 +12,8 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Every parser returns null (or false) for anything malformed and never throws.
  */
 export const GAME_PROTOCOL = 13;
-export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
-export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
+export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6, M_RATE = 7; // client -> host
+export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25, M_RATED = 26; // host -> client
 
 /** Reasons for M_REFUSED. Only the number travels. */
 export const REFUSED: Record<number, string> = {

@@ -217,7 +217,7 @@ export interface SessionLike {
   onEmote: (slot: number, emote: number) => void; // 0..7
   /** The session is over; message is for the player. */
   onClosed: (message: string) => void;
-  setName(name: string): void; setLook(look: MarbleLook): void; setReady(r: boolean): void; emote(n: number): void; /** For a track of the ballot. Can be changed until the race starts. */ vote(track: string): void;
+  setName(name: string): void; setLook(look: MarbleLook): void; setReady(r: boolean): void; emote(n: number): void; /** For a track of the ballot. Can be changed until the race starts. */ vote(track: string): void; /** One to five stars. Can be changed at any time. */ rate(track: string, stars: number): void;
   // host only
   /** The whole match: one track per race (1..MAX_RACES, repeats allowed). Lobby, or races that have not started yet. */
   setPlaylist(ids: string[]): void; /** Lobby only: vote on the tracks or use the playlist; how many races when voting; knockout or points. */ setVoting(on: boolean): void; setRounds(n: number): void; setKnockout(on: boolean): void; setBots(fillTo: number): void; setFeel(f: { steer?: number; hop?: number; dash?: number }): void; start(): void; next(): void; toLobby(): void; kick(slot: number): void;

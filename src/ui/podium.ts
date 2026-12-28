@@ -5,6 +5,7 @@ import type { Ctx } from './ctx.ts';
 import { button, h, ordinal, text } from './dom.ts';
 import { thumb, thumbCanvas } from './marble.ts';
 import { cardName } from './match.ts';
+import { rater } from './stars.ts';
 import { cleanName } from './store.ts';
 
 const sec = (ms: number) => (ms / 1000).toFixed(ms < 1000 ? 2 : 1) + ' s';
@@ -23,11 +24,11 @@ export function podium(ctx: Ctx, again: () => void) {
   const S = () => ctx.hooks.session(), title = h('h1'), sub = h('p.sub'), paid = h('p.purse'), list = h('tbody'), races = h('tr'), table = h('div.final', null, h('table', null, h('thead', null, races), list)), awards = h('ul.awards'), note = h('p.note', null, 'Waiting for the host'), heading = h('h2'), confetti = h('div.confetti', { attr: { 'aria-hidden': 'true' } });
   const steps = [2, 1, 3].map((n) => { const cv = thumbCanvas(n === 1 ? 300 : 240), name = h('b'), pts = h('small'); return { n, cv, name, pts, el: h('li', { className: 'step' + n }, h('div.hero', null, cv, name, pts), h('div.block', null, h('span', null, String(n)), h('sup', null, ordinal(n)))) }; });
   const replay = button('Play it again', 'yellow big', again, { 'data-snd': 'start' }), lobby = button('Back to the lobby', 'blue', () => S()?.toLobby(), { 'data-snd': 'back' }), leave = button('Leave', 'white', () => ctx.leave(), { 'data-snd': 'back' });
-  const root = h('div.podium', { hidden: true }, h('div.show', null, h('div.rays', { attr: { 'aria-hidden': 'true' } }), h('header', null, title, sub), h('ul.steps', null, ...steps.map((s) => s.el)), awards), h('div.panel', null, heading, table, h('div.foot', null, paid, note, replay, lobby, leave)), confetti);
+  const RT = rater(ctx), root = h('div.podium', { hidden: true }, h('div.show', null, h('div.rays', { attr: { 'aria-hidden': 'true' } }), h('header', null, title, sub), h('ul.steps', null, ...steps.map((s) => s.el)), awards), h('div.panel', null, heading, table, RT.root, h('div.foot', null, paid, note, replay, lobby, leave)), confetti);
   let last = '';
   function sync() {
     const s = S(); if (!s) return; const st = s.state, won = matchOf(st).won, wins = (p: PlayerInfo) => won.filter((w) => w.slot === p.slot && w.name === p.name).length, ko = st.knockout, score = (p: PlayerInfo) => (!ko ? p.points + ' points' : st.out[p.slot] ? 'Knocked out' : 'Finalist');
-    const all = standing(st), nm = (p?: { name: string }) => cleanName(p?.name) || 'Mystery marble', hst = s.isHost;
+    RT.sync(); const all = standing(st), nm = (p?: { name: string }) => cleanName(p?.name) || 'Mystery marble', hst = s.isHost;
     replay.hidden = !hst; lobby.hidden = !hst || st.voting; text(replay.firstChild!, st.voting ? 'New match' : 'Play it again'); replay.title = st.voting ? 'Back to the lobby, to vote on the first track' : 'Same tracks, new match'; note.hidden = hst; text(paid, `You have ${ctx.wallet.points} points to spend on your marble`); paid.hidden = ctx.solo || !ctx.wallet.points; leave.hidden = hst && !ctx.solo;
     const sig = JSON.stringify([all.map((p) => [p.slot, p.name, p.points, p.look]), st.out, matchOf(st)]); if (sig === last) return; last = sig;
     text(title, all[0]?.slot === s.mySlot ? 'You won the match' : nm(all[0]) + ' wins the match'); title.classList.toggle('long', title.textContent!.length > 24);

@@ -15,7 +15,7 @@ import { menu } from './menu.ts';
 import { notice, pause } from './overlay.ts';
 import { replay } from './replay.ts';
 import { results } from './results.ts';
-import { cleanName, loadProfile, loadSettings, openWallet, saveProfile, saveSettings } from './store.ts';
+import { cleanName, loadProfile, loadSettings, openRatings, openWallet, saveProfile, saveSettings } from './store.ts';
 import type { FlashKind, HudData, Screen, UI, UIHooks } from './types.ts';
 export type { FlashKind, HudData, Quality, Screen, Settings, UI, UIHooks } from './types.ts';
 
@@ -24,7 +24,7 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
   const prof = loadProfile(); let screen: Screen = 'none', before: 'menu' | 'lobby' = 'menu', connecting = false, failed = false, refocus: HTMLElement | null = null, dead = false;
   const toasts = h('div.toasts', { attr: { role: 'status', 'aria-live': 'polite' } });
   const ctx: Ctx = {
-    hooks, name: prof.name, look: prof.look, settings: loadSettings(), solo: false, wallet: openWallet(), earned: 0, touch: matchMedia('(pointer: coarse)').matches,
+    hooks, name: prof.name, look: prof.look, settings: loadSettings(), solo: false, wallet: openWallet(), ratings: openRatings(), earned: 0, touch: matchMedia('(pointer: coarse)').matches,
     setProfile(name, look) { ctx.name = cleanName(name) || ctx.name; ctx.look = look; saveProfile({ name: ctx.name, look }); hooks.profile(ctx.name, look); },
     setSettings(s) { ctx.settings = { ...ctx.settings, ...s }; saveSettings(ctx.settings); H.settings(); hooks.settings(ctx.settings); },
     toast(t, ms = 3200) { const e = h('div', null, t); toasts.append(e); while (toasts.children.length > 3) toasts.firstChild!.remove(); setTimeout(() => e.remove(), ms); },
@@ -77,7 +77,7 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     get screen() { return connecting ? 'connecting' : screen; },
     get opaque() { return screen === 'lobby' || screen === 'customise' || (screen === 'results' && R.covers); },
     get capturing() { return screen !== 'race' || !P.root.hidden || !N.root.hidden || typing(); },
-    get name() { return ctx.name; }, get look() { return ctx.look; }, get settings() { return ctx.settings; },
+    get name() { return ctx.name; }, get look() { return ctx.look; }, get settings() { return ctx.settings; }, get ratings() { return ctx.ratings; },
     showMenu() { connecting = false; ctx.solo = false; ui.setPaused(false); if (!failed) N.set(null); block(); go('menu'); },
     setConnecting(m) { connecting = m !== null; if (failed) return; N.set(m === null ? null : 'wait', m ?? ''); block(); },
     showLobby() { ui.setConnecting(null); go('lobby'); },

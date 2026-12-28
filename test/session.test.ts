@@ -10,6 +10,7 @@ import { TrackBuilder } from '../src/track/builder.ts';
 import { demo } from '../src/track/tracks/demo.ts';
 import { DEFAULT_LOOK, randomLook } from '../src/render/skins.ts';
 import { ClientSession, createSession, isActive, isDouble, matchOf, nextTrackId } from '../src/game/session.ts';
+import { Ratings } from '../src/game/ratings.ts';
 import * as P from '../src/game/protocol.ts';
 import { createLoopback } from '../src/net/loopback.ts';
 
@@ -341,4 +342,15 @@ test('the match starts by itself once the host and everybody else are ready', ()
   g.phase('results'); g.host.toLobby(); g.run(3000); assert.equal(S().phase, 'lobby', 'everybody has to say so again');
   g.host.setVoting(true); g.run(300); for (const p of g.all) p.s.setReady(true); g.run(P.READY_TIME + 900); assert.ok(S().drawn >= 0, 'votes are drawn first'); g.host.setVoting(false); g.run(4000); assert.equal(S().phase, 'lobby', 'called off, and it stays off');
   a.s.leave(); b.s.leave(); g.host.setReady(true); g.run(4000); assert.equal(S().phase, 'lobby');
+});
+
+test('ratings reach everybody in the room, and travel on to the next room', () => {
+  const g = new Party(5), loops = g.join(40).s as ClientSession, late = () => g.join(60).s as ClientSession; g.run(1500);
+  g.host.rate('demo', 5); loops.rate('demo', 2); loops.rate('demo', 3); loops.rate('demo', 9); g.run(1500);
+  const seen = (s: SessionLike) => (s as ClientSession).ratings.of('demo'); for (const p of g.all) assert.deepEqual(seen(p.s), { mean: 4, count: 2 });
+  const c = late(); g.run(2000); assert.deepEqual(seen(c), { mean: 4, count: 2 }, 'hears what was said before');
+  // the newcomer hosts a room of their own, where nobody has met the others; somebody there has rated at home
+  const h = new Party(6), r = new Ratings(); r.rate('demo', 1); (h.host as ClientSession).ratings.merge(c.ratings.missing({}));
+  const s = createSession(h.net.connect(30) as Transport, { name: 'New', look: DEFAULT_LOOK, token: 'newcomer1', ratings: r }); h.all.push({ ...h.all[0], s, t: s, closed: '' }); h.run(2000);
+  for (const x of [h.host, s]) assert.deepEqual(seen(x), { mean: 3, count: 3 });
 });

@@ -1,4 +1,5 @@
 import type { MarbleLook, SessionLike, SimEvent } from '../types.ts';
+import type { Ratings } from '../game/ratings.ts';
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 /** Persisted by the UI in localStorage; the app only applies them. */
@@ -55,6 +56,8 @@ export interface UI {
   readonly name: string;
   readonly look: MarbleLook;
   readonly settings: Readonly<Settings>;
+  /** Everybody's stars for the tracks, kept in localStorage, for createSession(). */
+  readonly ratings: Ratings;
 
   showMenu(): void;
   /** Cover with a spinner and a cancel button; null removes it. host()/join() show it on their own. */

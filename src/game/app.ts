@@ -51,7 +51,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const menuLooks = Array.from({ length: MAX_PLAYERS }, (_, i) => randomLook(i * 7 + 3)), pose = new Float32Array(10), mine = new Float32Array(10), ground = new Float32Array(7);
 
   const adopt = (t: Transport, vote = false) => {
-    const s = (session = createSession(t, { name: ui.name, look: ui.look, vote })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
+    const s = (session = createSession(t, { name: ui.name, look: ui.look, vote, ratings: ui.ratings })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
     s.onChange = () => { if (s === session) { judge(s); ui.sync(); } }; replay = null; judged = false;
     s.onEvent = (e) => { if (s === session) onEvent(s, e); };
     s.onEmote = (slot, n) => { if (s === session) ui.emote(slot, n); };

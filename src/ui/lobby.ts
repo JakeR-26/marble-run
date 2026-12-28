@@ -31,7 +31,7 @@ export function lobby(ctx: Ctx) {
   const count = h('span.count');
   let aim = -1; // which race the open track browser fills; length of the list = a new one
   const list = () => S()?.state.playlist ?? [], covers = () => !matchMedia('(min-width:761px)').matches; // on a phone the browser hides the line-up
-  const B = browser({
+  const B = browser(ctx, {
     title: () => (aim < list().length ? 'Pick race ' + (aim + 1) : 'Add a race'), current: () => list()[aim] ?? null, used: (id) => list().flatMap((x, i) => (x === id ? [i + 1] : [])), close: () => browse(-1), filtered: () => L.sync(),
     pick(id) { const l = list().slice(), fresh = aim >= l.length; l[aim] = id; S()?.setPlaylist(l); if (!fresh) { if (covers()) browse(-1); } else if (list().length > aim) { aim++; if (covers()) ctx.toast('Race ' + aim + ': ' + cardName(id)); if (aim >= MAX_RACES) browse(-1); else { sync(); L.reveal(aim); } } },
   });

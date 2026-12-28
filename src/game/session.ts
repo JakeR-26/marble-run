@@ -8,6 +8,8 @@ import { CATALOG } from '../track/tracks/catalog.ts';
 import { randomLook, sanitizeLook } from '../render/skins.ts';
 import * as P from './protocol.ts';
 import type { Award, MatchState, RaceInfo, Snapshot } from './protocol.ts';
+import { Ratings, packRatings, unpackRatings } from './ratings.ts';
+import type { Sheet } from './ratings.ts';
 export { isDouble, matchOf, nextTrackId } from './protocol.ts';
 
 export interface SessionOptions {
@@ -16,6 +18,8 @@ export interface SessionOptions {
   token?: string;
   /** Start with voting on the tracks (host). */
   vote?: boolean;
+  /** The track ratings known here. Default: a fresh set that nobody keeps. */
+  ratings?: Ratings;
   /** Source of randomness for the starting order, bots, looks and the first line-up (tests). */
   rand?: () => number;
 }
@@ -77,6 +81,7 @@ abstract class Base implements SessionLike {
   race: RaceInfo | null = null;
   onEvent: (e: SimEvent) => void = () => {}; onChange: () => void = () => {};
   onEmote: (slot: number, emote: number) => void = () => {}; onClosed: (message: string) => void = () => {};
+  readonly ratings: Ratings;
   protected readonly net: Transport; protected readonly rand: () => number; protected token: string;
   protected bits = 0; protected last = -1; protected closed = false;
   /** Shown time in ticks. The picture lies between world.tick-1 and world.tick. */
@@ -87,7 +92,7 @@ abstract class Base implements SessionLike {
   private emoteAt = -1e9;
 
   constructor(net: Transport, o: SessionOptions) {
-    this.net = net; this.rand = o.rand ?? Math.random; this.token = P.validToken(o.token) || savedToken();
+    this.net = net; this.ratings = o.ratings ?? new Ratings(); this.rand = o.rand ?? Math.random; this.token = P.validToken(o.token) || savedToken();
     this.state = { cut: null, phase: 'lobby', code: net.code, playlist: trackIds().slice(0, 1), voting: false, ballot: [], votes: NO_VOTES, drawn: -1, knockout: false, out: ALL_IN, cuts: 0, trackId: trackIds()[0] ?? '', bots: 6, steer: STEER_DEFAULT, hop: STEER_DEFAULT, dash: STEER_DEFAULT, rounds: 1, round: 1, players: [], results: [], won: [], awards: [], places: [] };
   }
 
@@ -137,6 +142,9 @@ abstract class Base implements SessionLike {
 
   abstract update(now: number): void;
   abstract setName(name: string): void; abstract setLook(look: MarbleLook): void; abstract setReady(r: boolean): void; abstract emote(n: number): void; abstract vote(track: string): void; abstract leave(): void;
+  rate(track: string, stars: number) { const sheet = this.closed ? null : this.ratings.rate(track, stars); if (!sheet) return; this.tellRatings([sheet]); this.onChange(); }
+  /** Pass ratings on to the others in the room. */
+  protected abstract tellRatings(sheets: Sheet[]): void;
   /** The state after this vote, or null if it changes nothing or cannot be cast now. */
   protected ticked(slot: number, track: string): number[] | null {
     const s = this.state, k = s.ballot.indexOf(track); if (this.closed || k < 0 || slot < 0 || s.votes[slot] === k || s.drawn >= 0 || (s.phase !== 'lobby' && s.phase !== 'results')) return null;
@@ -159,7 +167,7 @@ class Bucket { n: number; readonly cap: number; readonly perSec: number; constru
 
 class Peer {
   readonly id: string; readonly slot: number;
-  silent = 0; pending: P.Hello | null = null;
+  silent = 0; /** how often it wanted to compare ratings */ compared = 0; pending: P.Hello | null = null;
   messages = new Bucket(40, 20); profiles = new Bucket(4, 3); emotes = new Bucket(3, 1);
   private bits = new Uint8Array(256); private stamp = new Int32Array(256).fill(-1);
   private newest = -1; private held = 0; margin = 127;
@@ -288,9 +296,15 @@ class HostSession extends Base {
       case P.M_HELLO: this.welcome(p); break;
       case P.M_PROFILE: { const h = P.unpackProfile(d); if (h) p.pending = h; break; }
       case P.M_VOTE: { const v = P.unpackJson(d, 200); if (typeof v?.track === 'string') this.cast(p.slot, v.track); break; }
+      case P.M_RATE: {
+        const r = unpackRatings(d); if (!r) break; const fresh = this.ratings.merge(r.sheets); if (fresh.length) { this.tellRatings(fresh); this.onChange(); }
+        if (r.have && p.compared++ < 3) for (const m of packRatings(P.M_RATED, this.ratings.missing(r.have), this.ratings.have())) this.net.send(from, m, true);
+        break;
+      }
       case P.M_EMOTE: if (d.length === 2 && d[1] < P.EMOTES && p.emotes.take()) this.emoted(p.slot, d[1]); break;
     }
   }
+  protected tellRatings(sheets: Sheet[]) { if (this.peers.size) for (const m of packRatings(P.M_RATED, sheets)) this.net.send(null, m, true); }
   private emoted(slot: number, n: number) { this.net.send(null, new Uint8Array([P.M_EMOTED, slot, n]), true); this.onEmote(slot, n); }
   private profile(slot: number, name: string, look: MarbleLook, ready: boolean) {
     const p = this.player(slot); if (!p) return;
@@ -486,7 +500,7 @@ export class ClientSession extends Base {
   private resim = false; private hard = true; // hard: `world` is not worth continuing, wait for a snapshot
   private myBits = new Uint8Array(256); private myTop = 0;
   private pastS = new Float64Array(KEEP * N * STRIDE); private pastIn = new Uint8Array(KEEP * N); private pastTick = new Int32Array(KEEP).fill(-1);
-  private silent = 0; private helloAt = -1e9; private welcomed = false; private profileDirty = false; private profileAt = -1e9; private sentAt = -1e9;
+  private silent = 0; private helloAt = -1e9; private welcomed = false; private compared = false; private profileDirty = false; private profileAt = -1e9; private sentAt = -1e9;
   // clock
   private line = -Infinity; private lineBefore = -Infinity; private lineAt = 0; private late = 0; private lead = -1; private worst = 127; private worstN = 0; private worstAt = 0;
   private finishSeen = 0;
@@ -510,10 +524,15 @@ export class ClientSession extends Base {
       case P.M_ROOM: { const r = P.unpackRoom(d, this.net.code); if (r) this.room(r.state, r.race); break; }
       case P.M_WELCOME: if (d.length === 2 && d[1] < N) { this.welcomed = true; this.mySlot = d[1]; this.onChange(); } break;
       case P.M_EMOTED: if (d.length === 3 && d[1] < N && d[2] < P.EMOTES && d[1] !== this.mySlot) this.onEmote(d[1], d[2]); break;
+      case P.M_RATED: {
+        const r = unpackRatings(d); if (!r) break; if (r.have) this.tellRatings(this.ratings.missing(r.have));
+        if (this.ratings.merge(r.sheets).length) this.onChange(); break;
+      }
       case P.M_PINGS: if (d.length === 1 + 2 * N) { const v = new DataView(d.buffer, d.byteOffset, d.length); this.patch({ players: this.state.players.map((p) => ({ ...p, ping: v.getInt16(1 + 2 * p.slot) })) }); } break;
       case P.M_REFUSED: this.end(P.REFUSED[d[1]] ?? P.REFUSED[P.R_CLOSED]); break;
     }
   }
+  protected tellRatings(sheets: Sheet[]) { for (const m of packRatings(P.M_RATE, sheets)) this.net.send(HOST_ID, m, true); }
   private room(state: MatchState, race: RaceInfo | null) {
     let joined = false;
     if (!race) this.exit();
@@ -539,6 +558,7 @@ export class ClientSession extends Base {
     this.silent += Math.min(dt, 250); if (this.silent > 12000) return this.end(P.REFUSED[P.R_LOST]);
     if (!this.welcomed && now - this.helloAt >= 1500) { this.helloAt = now; this.net.send(HOST_ID, P.packJson(P.M_HELLO, { v: P.GAME_PROTOCOL, tracks: P.trackKey(), token: this.token, ...this.me }), true); }
     if (this.profileDirty && this.welcomed && now - this.profileAt >= 350) { this.profileDirty = false; this.profileAt = now; this.net.send(HOST_ID, P.packJson(P.M_PROFILE, this.me), true); }
+    if (this.welcomed && !this.compared && this.state.players.length && (this.state.phase === 'lobby' || this.state.phase === 'results')) { this.compared = true; for (const m of packRatings(P.M_RATE, [], this.ratings.have())) this.net.send(HOST_ID, m, true); } // not while racing
     if (this.welcomed) this.prepare(now);
     if (this.world) this.play(now, dt);
     const steering = this.world && this.mySlot >= 0 && this.race!.mask & (1 << this.mySlot) && this.myTop > 0;

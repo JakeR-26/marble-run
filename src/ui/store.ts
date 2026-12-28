@@ -1,4 +1,5 @@
 import type { MarbleLook } from '../types.ts';
+import { Ratings } from '../game/ratings.ts';
 import type { Settings } from './types.ts';
 import { FINISHES, HATS, PATTERNS, TRAILS, randomLook, sanitizeLook } from '../render/skins.ts';
 import type { Item } from '../render/skins.ts';
@@ -22,6 +23,8 @@ export function loadSettings(): Settings {
   return { volume: s.volume !== undefined && v >= 0 && v <= 1 ? v : 0.7, music: s.music !== false, quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'auto', showFps: s.showFps === true };
 }
 export const saveSettings = (s: Settings) => put('settings', s);
+
+export const openRatings = () => new Ratings({ load: () => get('ratings'), save: (v) => put('ratings', v) });
 
 /** ---- Points to spend, and what they have bought. Kept in this browser like the rest; nothing is enforced online, it is only for fun. ---- */
 const KEYS = new Map<Item<string>, string>(); for (const [kind, list] of [['pattern', PATTERNS], ['finish', FINISHES], ['trail', TRAILS], ['hat', HATS]] as const) for (const e of list) KEYS.set(e, kind + ':' + e.id);

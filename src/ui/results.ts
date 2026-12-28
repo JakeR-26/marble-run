@@ -8,6 +8,7 @@ import { MAP, drawMap } from './map.ts';
 import { thumb, thumbCanvas } from './marble.ts';
 import { card, cardName, meta } from './match.ts';
 import { podium } from './podium.ts';
+import { mark, rater } from './stars.ts';
 import { cleanName } from './store.ts';
 
 const LINE: Record<number, string> = { 1: 'Gravity\u2019s favourite', 2: 'So close it stings', 3: 'Still counts as a medal' };
@@ -20,9 +21,9 @@ export function results(ctx: Ctx) {
   const views = radios('Table', 'seg2', [{ id: 'race', label: 'This race' }, { id: 'all', label: 'Overall' }], (id) => { touched = true; overall = id === 'all'; sync(); });
   const next = button('Next race', 'yellow big', () => { const s = S(); if (!s) return; if (s.state.round < s.state.rounds) s.next(); else if (s.state.rounds > 1) toPodium(); else again(); }, { 'data-snd': 'start' }), back = button('Back to the lobby', 'white', () => S()?.toLobby(), { 'data-snd': 'back' }), leave = button('Leave', 'white', () => ctx.leave(), { 'data-snd': 'back' });
   const cards = h('div.card', null, h('header', null, h('div.placed', null, pos, suf), h('div', null, line, sub, paid)), h('div.above', null, views.root, h('div.head', { attr: { 'aria-hidden': 'true' } }, ...heads)), list, h('div.foot', null, note, next, back, leave));
-  const pips = h('ol.pips'), where = h('h3'), map = h('canvas.map', { width: 640, height: 300, attr: { 'aria-hidden': 'true' } }), nName = h('h2'), nMeta = h('p.meta'), nBlurb = h('p.blurb'), dbl = h('p.dbl', null, 'Last race. Double points.'), change = button('Change track', 'white small', () => pick(true));
-  const nextUp = h('div.nextup', null, h('div.pic', null, map, h('span.lab', null, 'Next up')), h('div.info', null, nName, nMeta, nBlurb, dbl, change)), V = ballot(ctx), side = h('aside.side', null, h('div.prog', null, where, pips), nextUp, V.root);
-  const B = browser({ title: () => 'Pick race ' + ((S()?.state.round ?? 0) + 1), current: () => { const st = S()?.state; return st?.playlist[st.round] ?? null; }, used: (id) => (S()?.state.playlist ?? []).flatMap((x, i) => (x === id ? [i + 1] : [])), close: () => pick(false),
+  const pips = h('ol.pips'), where = h('h3'), map = h('canvas.map', { width: 640, height: 300, attr: { 'aria-hidden': 'true' } }), nName = h('h2'), nMeta = h('p.meta'), nMark = mark(ctx), nBlurb = h('p.blurb'), dbl = h('p.dbl', null, 'Last race. Double points.'), change = button('Change track', 'white small', () => pick(true));
+  const nextUp = h('div.nextup', null, h('div.pic', null, map, h('span.lab', null, 'Next up')), h('div.info', null, nName, h('div.sub', null, nMeta, nMark.el), nBlurb, dbl, change)), V = ballot(ctx), RT = rater(ctx), prog = h('div.prog', null, where, pips), side = h('aside.side', null, RT.root, prog, nextUp, V.root);
+  const B = browser(ctx, { title: () => 'Pick race ' + ((S()?.state.round ?? 0) + 1), current: () => { const st = S()?.state; return st?.playlist[st.round] ?? null; }, used: (id) => (S()?.state.playlist ?? []).flatMap((x, i) => (x === id ? [i + 1] : [])), close: () => pick(false),
     pick(id) { const s = S(); if (s) { const l = s.state.playlist.slice(); l[s.state.round] = id; s.setPlaylist(l); } pick(false); } });
   const again = () => { const s = S(); if (!s) return; const vote = s.state.voting; s.toLobby(); if (!vote) s.start(); }, P = podium(ctx, again);
   const root = h('section.screen.results', { attr: { 'aria-label': 'Results' } }, cards, side, B.root, P.root);
@@ -48,7 +49,7 @@ export function results(ctx: Ctx) {
     const big = me && me.time >= 0 ? me.place : 0;
     pos.parentElement!.hidden = !me; text(pos, big ? String(big) : 'DNF'); text(suf, big ? ordinal(big) : ''); pos.classList.toggle('dnf', !big);
     if (ko && !over && (me || gone(s.mySlot))) text(line, fell ? 'You\u2019re knocked out' : me ? (finalNext ? 'You\u2019re in the final' : 'You\u2019re still in') : 'You\u2019re out, but you can heckle'); else text(line, LINE[big] ?? (big ? (me && me.falls > 3 ? 'The scenic route' : 'Room to roll') : me ? 'The track won this one' : gone(s.mySlot) ? 'That was the final' : 'You\u2019re in the next one'));
-    text(sub, cardName(st.trackId) + (dub ? ', double points' : ko && over ? ', the final' : '')); text(paid, ctx.earned ? `+${ctx.earned} to spend on your marble, ${ctx.wallet.points} saved` : ''); paid.hidden = !ctx.earned; root.classList.toggle('cup', cup); views.root.hidden = !cup; views.set(overall ? 'all' : 'race');
+    text(sub, cardName(st.trackId) + (dub ? ', double points' : ko && over ? ', the final' : '')); text(paid, ctx.earned ? `+${ctx.earned} to spend on your marble, ${ctx.wallet.points} saved` : ''); paid.hidden = !ctx.earned; root.classList.toggle('cup', cup); root.classList.toggle('many', st.rounds > 11); views.root.hidden = !cup; views.set(overall ? 'all' : 'race');
     const sig = JSON.stringify([overall, dub, st.out, st.results, st.players.map((p) => [p.slot, p.points, p.look])]);
     if (sig !== last) {
       const slide = last !== '' && list.childElementCount > 0; last = sig;
@@ -60,11 +61,11 @@ export function results(ctx: Ctx) {
       }
       (overall ? ['Moved', '', 'Points', 'Total'] : ['Time', 'Falls', dub ? 'Double' : 'Points', 'Total']).forEach((t, i) => text(heads[i], t));
     }
-    side.hidden = !cup; if (cup) {
+    RT.sync(); prog.hidden = !cup; if (!cup) nextUp.hidden = V.root.hidden = true; else {
       text(where, over ? (ko ? 'That was the final' : 'That was the last race') : 'Race ' + st.round + ' of ' + st.rounds + (ko ? ', ' + st.players.filter((p) => !st.out[p.slot]).length + ' still in' : ''));
       while (pips.children.length < st.rounds) pips.append(h('li', null, h('span'))); while (pips.children.length > st.rounds) pips.lastChild!.remove();
       [...pips.children].forEach((e, i) => { const w = i < st.round ? won[i] : null, p = w && of(w.slot); e.className = (i < st.round ? 'done' : i === st.round ? 'next' : '') + (isDouble(st, i + 1) ? ' x2' : ko && i + 1 === st.rounds ? ' fin' : ''); text(e.firstChild!, String(i + 1)); (e as HTMLElement).title = 'Race ' + (i + 1) + ': ' + (i < st.playlist.length ? cardName(st.playlist[i]) : 'up to the vote') + (w ? ', won by ' + (cleanName(w.name) || 'a mystery marble') : ''); (e as HTMLElement).style.background = p ? p.look.a : ''; });
-      const c = card(st.playlist[st.round]); nextUp.hidden = over || st.voting; V.root.hidden = over || !st.voting; root.classList.toggle('poll', !V.root.hidden); if (!V.root.hidden) V.sync(finalNext ? 'Vote for the final' : 'Vote for race ' + (st.round + 1), isDouble(st, st.round + 1)); if (!nextUp.hidden) { drawMap(map, c); map.parentElement!.style.background = c ? MAP[c.theme].bg : ''; text(nName, cardName(st.playlist[st.round])); text(nMeta, meta(c)); text(nBlurb, c?.blurb ?? ''); dbl.hidden = !isDouble(st, st.round + 1); change.hidden = !s.isHost; }
+      const c = card(st.playlist[st.round]); nextUp.hidden = over || st.voting; V.root.hidden = over || !st.voting; root.classList.toggle('poll', !V.root.hidden); if (!V.root.hidden) V.sync(finalNext ? 'Vote for the final' : 'Vote for race ' + (st.round + 1), isDouble(st, st.round + 1)); if (!nextUp.hidden) { drawMap(map, c); map.parentElement!.style.background = c ? MAP[c.theme].bg : ''; text(nName, cardName(st.playlist[st.round])); text(nMeta, meta(c)); nMark.set(st.playlist[st.round]); text(nBlurb, c?.blurb ?? ''); dbl.hidden = !isDouble(st, st.round + 1); change.hidden = !s.isHost; }
     }
     B.sync();
     const hst = s.isHost; next.hidden = !hst && !(over && cup); next.disabled = !over && st.drawn >= 0; back.hidden = !hst || (over && (cup || st.voting)); leave.hidden = hst && !ctx.solo; text(next.firstChild!, over ? (cup ? 'To the podium' : st.voting ? 'New match' : 'Race again') : finalNext ? 'Start the final' : isDouble(st, st.round + 1) ? 'Last race' : 'Next race');
