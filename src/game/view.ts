@@ -5,7 +5,7 @@ import { createGlRenderer } from '../render/gl.ts';
 import { createSoftRenderer } from '../render/soft.ts';
 import { buildTrackMesh, obstacleModels } from '../render/trackmesh.ts';
 import { buildScenery } from '../render/scenery.ts';
-import { THEMES } from '../render/themes.ts';
+import { sceneOf } from '../render/liveries.ts';
 import { hatModels } from '../render/hats.ts';
 import { makeSkin } from '../render/skins.ts';
 import type { ChaseCam } from '../render/camera.ts';
@@ -52,7 +52,7 @@ export class View {
   private useSoft() {
     this.r?.dispose(); const c = this.canvas.cloneNode(false) as HTMLCanvasElement; this.canvas.replaceWith(c); this.canvas = c;
     this.r = createSoftRenderer(c); this.software = true; this.skinSize = 96; this.cache.clear(); this.skinKeys = [];
-    if (this.track) { this.r.setScene(THEMES[this.track.theme], this.chunks); this.r.setModels(this.models); }
+    if (this.track) { this.r.setScene(sceneOf(this.track), this.chunks); this.r.setModels(this.models); }
     this.r.setSkins(this.skins); // until they are repainted at the new size
   }
   get info() { return `${this.r.kind}${this.software && this.r.kind === 'webgl' ? ' (cpu)' : ''} x${this.scale.toFixed(2)}`; }
@@ -102,7 +102,7 @@ export class View {
   setTrack(t: Track) {
     if (t === this.track) return; this.warm(t, 0); this.warm(t, 1); const c = this.warm(t, 2); this.track = t; for (const k of this.built.keys()) if (k !== t.id) this.built.delete(k);
     this.chunks = [...c.mesh!, ...c.scenery!]; this.obst = c.obst!; this.models = [...this.hats.models, ...this.obst.models];
-    this.r.setScene(THEMES[t.theme], this.chunks); this.r.setModels(this.models);
+    this.r.setScene(sceneOf(t), this.chunks); this.r.setModels(this.models);
   }
   setLooks(l: MarbleLook[]) { this.looks = l; this.refreshSkins(); }
   look(i: number) { return this.looks[i]; }

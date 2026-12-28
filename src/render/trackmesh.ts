@@ -3,7 +3,8 @@ import { START } from '../types.ts';
 import { atProgress } from '../track/query.ts';
 import { Geo, Kit, dim, mix, raysFor, splitChunks } from './meshkit.ts';
 import type { Rays } from './meshkit.ts';
-import { PALETTES } from './themes.ts';
+import { paintOf } from './liveries.ts';
+import type { Paint } from './liveries.ts';
 import type { Palette, RGB } from './themes.ts';
 import { groundHeight } from './scenery.ts';
 import { Cut, decal, FaceKit, gadgetMesh, holes, LIP, START_LAMPS, startFloor, upright } from './gadgets.ts';
@@ -33,8 +34,8 @@ function plan(r: Ribbon): Plan {
 /** A strip of rows of vertices, `w` per row. */
 const strip = (g: Geo, first: number, rows: number, w: number) => { for (let r = 0; r + 1 < rows; r++) for (let c = 0; c + 1 < w; c++) { const a = first + r * w + c; g.quad(a, a + w, a + w + 1, a + 1); } };
 
-function ribbonChunks(track: Track, r: Ribbon, theme: ThemeId, rays: Rays, pl: Plan, out: MeshChunk[]) {
-  const pal = PALETTES[theme], sty = (pal as unknown as Record<string, [RGB, RGB]>)[r.style], colours = ['main', 'alt', 'wood', 'metal', 'glass'].includes(r.style) ? sty : pal.main;
+function ribbonChunks(track: Track, r: Ribbon, theme: ThemeId, rays: Rays, pl: Plan, paint: Paint, out: MeshChunk[]) {
+  const { pal, lay, edge } = paint;
   const kit = new Kit(theme), glass = new Kit(theme), low = new Kit(theme); const M = r.n - 1, sun = kit.t.sun; let start = 0, lastN = -1; const sh = [1, 1, 1];
   const lit = new Float32Array(3 * r.n).fill(-1);
   const shade = (e: number) => { const q = 3 * e; if (lit[q] < 0) { cut.set(r, e); for (let k = 0; k < 3; k++) { cut.at(k === 0 ? -Math.min(cut.aL, 1.5) : k === 2 ? Math.min(cut.aR, 1.5) : 0, 0.3, 0, p, n); lit[q + k] = rays.cast(p[0], p[1], p[2], sun[0], sun[1], sun[2], 4, 160) >= 0 ? 0.12 : 1; } } sh[0] = lit[q]; sh[1] = lit[q + 1]; sh[2] = lit[q + 2]; };
@@ -52,17 +53,17 @@ function ribbonChunks(track: Track, r: Ribbon, theme: ThemeId, rays: Rays, pl: P
     nodes.length = 0; nodes.push(e0); split(e0, e1); const rows = nodes.length;
     let aL = 0, aR = 0, R = 1e9, rL = 0, rR = 0; for (const e of nodes) { aL = Math.max(aL, r.aL[e]); aR = Math.max(aR, r.aR[e]); R = Math.min(R, r.R[e]); rL = Math.max(rL, r.railL[e]); rR = Math.max(rR, r.railR[e]); }
     const tube = aL + aR > 5.4, dPh = 2 * Math.acos(Math.max(0, 1 - 0.09 / R)), nL = Math.max(1, Math.ceil(aL / dPh - 0.25)), nR = Math.max(1, Math.ceil(aR / dPh - 0.25)), nn = nL + nR, w = nn + 1;
-    const c = colours[band & 1], wall = Math.min(1, Math.max(aL, aR) / 1.2);
+    const c = paint.band(r.style, band, r.prog[e0] / track.length), wall = Math.min(1, Math.max(aL, aR) / 1.2);
     // inner surface: band borders are V-shaped and point downhill
     const first = kit.g.pos.length / 3, gFirst = glass.g.pos.length / 3;
     for (const e of nodes) {
       shade(e); const V = vee(e);
       for (let k = 0; k <= nn; k++) {
-        const u = k < nL ? k / nL - 1 : (k - nL) / nR, au = Math.abs(u); cut.set(r, e + V * (1 - au)); const ph = u < 0 ? u * cut.aL : u * cut.aR, sag = cut.R * (1 - Math.cos(((u < 0 ? cut.aL / nL : cut.aR / nR)) / 2));
+        const u = k < nL ? k / nL - 1 : (k - nL) / nR, au = Math.abs(u); cut.set(r, e + V * lay(u)); const ph = u < 0 ? u * cut.aL : u * cut.aR, sag = cut.R * (1 - Math.cos(((u < 0 ? cut.aL / nL : cut.aR / nR)) / 2));
         cut.at(ph, au === 1 ? 0 : -sag / 2, 0, p, n);
         const light = u < 0 ? sh[1] + (sh[0] - sh[1]) * au : sh[1] + (sh[2] - sh[1]) * au, corner = (u < 0 ? cut.rL : cut.rR) > 0.3 ? 0.16 * au ** 3 : 0;
         const m = 1.02 - 0.13 * wall * (1 - au) - corner;
-        kit.w(p[0], p[1], p[2], n[0], n[1], n[2], c, m * (0.88 + 0.12 * light), light);
+        kit.w(p[0], p[1], p[2], n[0], n[1], n[2], edge ? mix(c, edge, au ** 3) : c, m * (0.88 + 0.12 * light), light);
         if (tube) { glass.glow = true; glass.alpha = band & 1 ? 74 : 44; glass.w(p[0], p[1], p[2], 0, 1, 0, mix(pal.glass[band & 1], [255, 255, 255], au * 0.4)); }
       }
     }
@@ -70,11 +71,11 @@ function ribbonChunks(track: Track, r: Ribbon, theme: ThemeId, rays: Rays, pl: P
       const u = k < nL ? (nL - k - 0.5) / nL * aL : (k - nL + 0.5) / nR * aR, see = tube && u > 1.25, g = see ? glass.g : kit.g, a = (see ? gFirst : first) + y * w + k; g.quad(a, a + w, a + w + 1, a + 1);
     }
     // seams: a lip tucked under the next band hides the hairline where the facet count changes
-    if (nn !== lastN || e0 === 0) skirt(kit, r, e0, vee(e0), -0.12, nL, nR, c); lastN = nn; if (e1 === M) skirt(kit, r, e1, 0, 0.15, nL, nR, c);
+    if (nn !== lastN || e0 === 0) skirt(kit, r, e0, vee(e0), -0.12, nL, nR, c, lay); lastN = nn; if (e1 === M) skirt(kit, r, e1, 0, 0.15, nL, nR, c, lay);
     // underside, only worth drawing from nearby
     let kL = nL, kR = nR; if (tube) { while (((kL - 0.5) / nL) * aL > 1.25) kL--; while (((kR - 0.5) / nR) * aR > 1.25) kR--; }
     const fL = kL / nL, fR = kR / nR, bend = Math.abs(r.R[e1] - r.R[e0]) > 0.4 * R ? 2 : 1, nu = bend * Math.max(2, Math.ceil((aL * fL + aR * fR) / 2 / Math.acos(1 - 0.18 / Math.max(1, R)))), uf = low.g.pos.length / 3;
-    for (const e of nodes) for (let k = 0; k <= nu; k++) { cut.set(r, e + vee(e) * (1 - Math.abs((2 * k) / nu - 1))); const L = cut.aL * fL, Q = cut.aR * fR, d = (L + Q) / nu / 2, sag = cut.R * (1 / Math.cos(d) - 1), ph = -L + ((L + Q) * k) / nu, end = k === 0 ? -1 : k === nu ? 1 : 0; cut.at(ph, tube && end ? -0.05 : -THICK - (end ? 0 : sag * 1.35 + (bend - 1) * 0.3), tube ? 0 : end * LIP, p, n); low.w(p[0], p[1], p[2], -n[0], -n[1], -n[2], pal.under, end ? 1.1 : 0.85); }
+    for (const e of nodes) for (let k = 0; k <= nu; k++) { cut.set(r, e + vee(e) * lay((2 * k) / nu - 1)); const L = cut.aL * fL, Q = cut.aR * fR, d = (L + Q) / nu / 2, sag = cut.R * (1 / Math.cos(d) - 1), ph = -L + ((L + Q) * k) / nu, end = k === 0 ? -1 : k === nu ? 1 : 0; cut.at(ph, tube && end ? -0.05 : -THICK - (end ? 0 : sag * 1.35 + (bend - 1) * 0.3), tube ? 0 : end * LIP, p, n); low.w(p[0], p[1], p[2], -n[0], -n[1], -n[2], pal.under, end ? 1.1 : 0.85); }
     strip(low.g, uf, rows, nu + 1);
     // edges
     if (!tube) for (const side of [-1, 1]) {
@@ -113,9 +114,9 @@ function joined(track: Track, r: Ribbon, e: number) { for (const o of track.ribb
 function hoop(kit: Kit, r: Ribbon, e: number, c: RGB) {
   const g = kit.g, k = 12, f = g.pos.length / 3; for (const de of [0, 0.35]) { cut.set(r, e + de); for (let i = 0; i <= k; i++) { cut.at(-cut.aL + ((cut.aL + cut.aR) * i) / k, -0.1, 0, p, n); kit.w(p[0], p[1], p[2], -n[0], -n[1], -n[2], c); } } strip(g, f, 2, k + 1);
 }
-function skirt(kit: Kit, r: Ribbon, e: number, V: number, push: number, nL: number, nR: number, c: RGB) {
+function skirt(kit: Kit, r: Ribbon, e: number, V: number, push: number, nL: number, nR: number, c: RGB, lay: Paint['lay']) {
   const f = kit.g.pos.length / 3, w = nL + nR + 1;
-  for (const o of [0, push]) for (let k = 0; k < w; k++) { const u = k < nL ? k / nL - 1 : (k - nL) / nR; cut.set(r, e + V * (1 - Math.abs(u))); const ph = u < 0 ? u * cut.aL : u * cut.aR; cut.at(ph, o ? -0.2 : Math.abs(u) === 1 ? 0 : (-cut.R / 2) * (1 - Math.cos((u < 0 ? cut.aL / nL : cut.aR / nR) / 2)), 0, p, n); kit.w(p[0] + cut.T[0] * o, p[1] + cut.T[1] * o, p[2] + cut.T[2] * o, n[0], n[1], n[2], c, 0.9); }
+  for (const o of [0, push]) for (let k = 0; k < w; k++) { const u = k < nL ? k / nL - 1 : (k - nL) / nR; cut.set(r, e + V * lay(u)); const ph = u < 0 ? u * cut.aL : u * cut.aR; cut.at(ph, o ? -0.2 : Math.abs(u) === 1 ? 0 : (-cut.R / 2) * (1 - Math.cos((u < 0 ? cut.aL / nL : cut.aR / nR) / 2)), 0, p, n); kit.w(p[0] + cut.T[0] * o, p[1] + cut.T[1] * o, p[2] + cut.T[2] * o, n[0], n[1], n[2], c, 0.9); }
   strip(kit.g, f, 2, w);
 }
 function endCap(kit: Kit, r: Ribbon, e: number, nL: number, nR: number, tube: boolean, c: RGB) {
@@ -172,10 +173,11 @@ function supports(track: Track, theme: ThemeId, pal: Palette, rays: Rays, out: M
 }
 
 export function buildTrackMesh(track: Track, themeId: ThemeId): MeshChunk[] {
-  const out: MeshChunk[] = [], pal = PALETTES[themeId], rays = raysFor(track), kit = new FaceKit(themeId);
+  const out: MeshChunk[] = [], paint = paintOf(track), pal = paint.pal, rays = raysFor(track), kit = new FaceKit(themeId);
   for (const r of track.ribbons) {
-    const pl = plan(r), from = out.length; ribbonChunks(track, r, themeId, rays, pl, out);
+    const pl = plan(r), from = out.length; ribbonChunks(track, r, themeId, rays, pl, paint, out);
     for (const a of pl.arrows) { cut.set(r, a.e); if (Math.max(cut.aL, cut.aR) > 1.7) continue; const w = Math.min(1.7, Math.min(cut.aL, cut.aR) * cut.R * 0.6); chevron(kit, r, a.e, a.dir, w, 2.6, 0, pal.turn[1]); }
+    if (paint.line) for (let e = 3; e < r.n - 5; e += 9) decal(kit, r, e, [[3, -0.16], [3, 0.16], [0, 0.16], [0, -0.16]], paint.line, 0.05);
     if (kit.g.tris) { out.push(kit.face().g.chunk(false, 160)); kit.g = new Geo(); }
     holes(track, r, out, from);
   }

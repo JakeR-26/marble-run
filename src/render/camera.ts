@@ -299,7 +299,7 @@ export class ChaseCam {
     }
     const n = t.ribbons[rib].n - 1; this.gr = rib; this.gf = clamp(f, 0, n); this.gx = f - this.gf;
   }
-  private read(t: Track, g: Guide, v: Float32Array[], rib: number, f: number): number { this.go(t, g, rib, f); const q = v[this.gr], a = Math.min(q.length - 2, Math.floor(this.gf)); return q[a] + (q[a + 1] - q[a]) * (this.gf - a); }
+  private read(t: Track, g: Guide, v: Float32Array[], rib: number, f: number): number { this.go(t, g, rib, f); const q = v[this.gr], a = Math.max(0, Math.min(q.length - 2, Math.floor(this.gf))); return q.length < 2 ? q[0] : q[a] + (q[a + 1] - q[a]) * (this.gf - a); }
   /** Metres from sample `at` of ribbon rib forward to sample e of ribbon q, 1e9 if they are not neighbours. */
   private reach(t: Track, g: Guide, rib: number, at: number, q: number, e: number): number {
     return q === rib ? e - at : g.next[rib] === q ? t.ribbons[rib].n - 1 - at + g.gap[rib] + e : g.prev[rib] === q ? e - (t.ribbons[q].n - 1) - at : 1e9;

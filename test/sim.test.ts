@@ -372,3 +372,9 @@ test('a joystick pushed part of the way steers less, all the way as much as the 
   const none = run(0), side = [0.1, 0.35, 0.6, 1].map((x) => none - run(stickBits(x, 0))); assert.equal(side[0], 0); assert.ok(side[1] > 0.05 && side[2] > side[1] * 1.5 && side[3] > side[2] * 1.2, side.join()); assert.equal(none - side[3], run(IN_RIGHT));
   assert.equal(stickBits(-1, 0), IN_LEFT); assert.equal(stickBits(0, 1), IN_BRAKE); assert.equal(stickBits(0, -1), IN_BOOST); assert.equal(stickBits(0.95, 0.3) & IN_BRAKE, 0, 'a sloppy thumb does not brake');
 });
+
+test('no track has a ribbon too short to look along, and liveries belong to tracks', async () => {
+  const { LIVERIES } = await import('../src/render/liveries.ts'), TRACK_IDS = (await import('../src/track/tracks/index.ts')).trackIds();
+  for (const id of TRACK_IDS) for (const r of getTrack(id).ribbons) assert.ok(r.n > 3, `${id} ${r.name}`);
+  for (const id of Object.keys(LIVERIES)) assert.ok(TRACK_IDS.includes(id), id);
+});

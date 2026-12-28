@@ -9,6 +9,7 @@ import { interchange, loop as loopOn, pegs, skiJump, wide, type Line } from './t
 import { forest, slalom } from './t4.ts';
 import { funnel, mortar, planet, sling } from './t6.ts';
 import { PIPE, bridge, flags, pyramid } from './t7.ts';
+import * as V from './moves.ts';
 
 /** For tools/track/layout.ts, which looks for turns that keep the decks apart: used instead of what the track says while set. */
 export const layout: { way?: string; nerve?: number; bends: number } = { bends: 0 };
@@ -60,7 +61,7 @@ export class Run {
   discs(o: Parameters<typeof M.discs>[2] = {}) { return this.done(M.discs(this.t, this.name('discs'), o)); }
   crossing(o: Parameters<typeof M.crossing>[2] = {}) { return this.done(M.crossing(this.t, this.name('crossing'), o)); }
   mills(o: Parameters<typeof M.mills>[2] = {}) { return this.done(M.mills(this.t, this.name('mills'), o)); }
-  geysers(o: Parameters<typeof M.geysers>[2] = {}) { return this.done(M.geysers(this.t, this.name('geysers'), o)); }
+  geysers(o: Parameters<typeof M.geysers>[2] = {}) { if (this.t.length < 1) this.t.straight(8); return this.done(M.geysers(this.t, this.name('geysers'), o)); }
   river(len: number, o: Parameters<typeof M.river>[3] = {}) { return this.done(M.river(this.t, this.name('river'), len, { ...o, bend: (o.bend ?? 22) * this.dir() })); }
   hammers(o: Parameters<typeof M.hammers>[2] = {}) { return this.done(M.hammers(this.t, this.name('hammers'), o)); }
   gusts(o: Parameters<typeof M.gusts>[2] = {}) { return this.done(M.gusts(this.t, this.name('gusts'), { ...o, first: this.dir() })); }
@@ -68,6 +69,15 @@ export class Run {
   stairs(n: number, o: Parameters<typeof M.stairs>[3] = {}, dress?: Dress) { return this.done(M.stairs(this.t, this.name('step') + '_', n, o), dress); }
   hops(n: number, o: Parameters<typeof M.hops>[2] = {}) { const k = this.name('hop'); return this.done(M.hops(this.t, Array.from({ length: n + 1 }, (_, i) => `${k}_${i}`), o)); }
   sieve(o: Parameters<typeof M.trapBridge>[2] = {}, dress?: Dress) { const k = this.name('sieve'); return this.done(M.trapBridge(this.t, [k, k + 'Under'], o), dress); }
+
+  /** ---- for hopping and dashing (see moves.ts) ---- */
+  lanes(n: number, len: number, o: Parameters<typeof V.lanes>[4] = {}, dress?: Parameters<typeof V.lanes>[5]) { return this.done(V.lanes(this.t, this.name('lanes'), n, len, o, dress)); }
+  ring(len: number, o: Parameters<typeof V.ring>[3] = {}, dress?: Parameters<typeof V.ring>[4]) { return this.done(V.ring(this.t, this.name('ring'), len, o, dress)).neck(); }
+  holes(n: number, o: Parameters<typeof V.holes>[3] = {}, dress?: Parameters<typeof V.holes>[4]) { return this.done(V.holes(this.t, this.name('holes'), n, o, dress)).neck(); }
+  stones(n: number, o: Parameters<typeof V.stones>[3] = {}, dress?: Parameters<typeof V.stones>[4]) { return this.done(V.stones(this.t, this.name('stones'), n, o, dress)).neck(); }
+  winding(n: number, radius: number, o: Parameters<typeof V.winding>[5] = {}, dress?: Parameters<typeof V.winding>[6]) { return this.done(V.winding(this.t, this.name('winding'), this.dir(), n, radius, o, dress)); }
+  hurdles(n: number, o: Parameters<typeof V.hurdles>[3] = {}) { return this.done(V.hurdles(this.t, this.name('hurdles'), n, o)); }
+  zigzag(n: number, o: Parameters<typeof V.zigzag>[4] = {}, dress?: Parameters<typeof V.zigzag>[5]) { return this.done(V.zigzag(this.t, this.name('zigzag'), this.dir(), n, o, dress)); }
 
   /** ---- round bends ---- */
   bend(deg: number, radius: number, o: Parameters<typeof M.bend>[4] = {}, dress?: Dress) { return this.done(M.bend(this.t, this.name('bend'), this.turn(deg), radius, o), dress); }

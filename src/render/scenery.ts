@@ -2,6 +2,7 @@ import type { MeshChunk, ThemeId, Track, Vec3 } from '../types.ts';
 import { Geo, Kit, dim, hash, mix, rng } from './meshkit.ts';
 import { splitChunks } from './meshkit.ts';
 import type { RGB } from './themes.ts';
+import { dimmed } from './liveries.ts';
 import * as snow from './worlds/snow.ts';
 import * as beach from './worlds/beach.ts';
 import * as castle from './worlds/castle.ts';
@@ -345,5 +346,5 @@ export function buildScenery(track: Track, themeId: ThemeId): MeshChunk[] {
   const out: MeshChunk[] = [], k = new Kit(themeId), sp = new Space(track, rng(hash(track.id) ^ 77));
   ({ toybox, candy, volcano: volcanoWorld, sky, neon, snow: snow.build, beach: beach.build, castle: castle.build, space: space.build, jungle: jungle.build })[themeId](track, k, sp, out);
   if (k.g.tris) splitChunks(k, out);
-  return out;
+  return dimmed(track, out);
 }

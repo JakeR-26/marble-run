@@ -124,6 +124,56 @@ short 48 to 63 s, medium 75 to 110, long 125 to 170, epic 185 to 260.
 | vines | jungle | medium | Vine Dining | creepers: long twisting stems winding round one another, and gaps where the good ones snapped |
 | anthill | jungle | medium | Middle Management | tunnels under a hill: level below level below level, with traffic |
 | explorers | jungle | epic | Lost Property | in at the canopy, down past the falls, through the temple and out along the river, if there is one |
+| skittles | toybox | short | Bowled Over | a bowling alley: lanes, pins, more pins and the ball return underneath |
+| slotcars | toybox | medium | Pull Back And Release | a slot car set: grooves to stay in, grooves to swap to, and the bend everybody comes off |
+| yoyo | toybox | medium | Walking The Dog | a yo-yo: round and round one way, then all the way round the other |
+| jigsaw | toybox | medium | One Piece Missing | a jigsaw nobody finished: floors with pieces out of them, and other floors underneath |
+| blocks | toybox | long | Do Not Step On It | plastic bricks: studs to hop over, steps, walls, and a very tall tower of them |
+| doughnut | candy | medium | Hole In One | a ring doughnut: round the outside, and then the middle |
+| toffee | candy | medium | Stuck On You | treacle: sticky floors with thin clean lines through them, for whoever can hold one |
+| sherbet | candy | medium | Dib Dab | fizz: everything on it goes off, a bit at a time and then all at once |
+| biscuits | candy | long | Dunked | the good biscuit tin: layer under layer, no sides on any of them, and tea at the bottom |
+| sundae | candy | long | Knickerbocker Glory | a very tall ice cream: down the wafer, round the glass, and through every layer of it |
+| pumice | volcano | medium | Light As A Rock | full of holes, and very quick |
+| furnace | volcano | medium | Who Touched The Thermostat | the works: rollers, stamps, chutes and a vent that throws everybody out |
+| basalt | volcano | medium | Column Inches | columns of rock at every height: stone to stone to stone, with the sea underneath |
+| pompeii | volcano | long | Should Have Left Tuesday | a town with a problem behind it: streets, forum, baths, and out by the harbour |
+| tectonic | volcano | long | Not My Fault | continents: big plates that nearly meet, and a very long way down between them |
+| trapeze | sky | medium | No Net | thrown and caught, thrown and caught, thrown |
+| tightrope | sky | medium | Do Not Look Down | long thin roads with no sides, and other people on them |
+| runway | sky | medium | Final Boarding Call | an airport: walkways, queues, a corridor that never ends and a take-off at the last moment |
+| zeppelin | sky | medium | Full Of Hot Air | round the outside of an airship, along the inside of it, and out of the bottom |
+| migration | sky | long | South For The Winter | a very long flight in formation, with weather |
+| laser | neon | short | Mind The Beams | very quick, very bright, and over before anybody can explain the rules |
+| nightclub | neon | medium | Not In Those Shoes | a queue, a door, a dance floor with no edges, and the long way home |
+| highscore | neon | medium | One More Go | an old arcade game: levels, each one down a ladder from the last, and a boss |
+| motorway | neon | long | Contraflow | a motorway at night with the wrong half of it shut: lanes that speed up, slow down and swap over |
+| password | neon | long | Forgotten Password | a machine that wants to be sure it is you: barriers, tubes, and round again |
+| crevasse | snow | medium | Mind The Step | blue ice with cracks in it, and a good look at the inside of one |
+| snowplough | snow | medium | Gritted | a main road in January: lanes, drifts, a plough coming the other way and a roundabout |
+| toboggan | snow | medium | Tea Tray | a proper hill on an improper sledge: bumps, a hedge, more bumps and a road |
+| glacier | snow | medium | Any Century Now | the whole length of a glacier: snow bowl, ice fall, melt water, and out of its nose |
+| aurora | snow | medium | Northern Lights Out | ribbons in the sky: everything on it curves, and nothing comes back the way it went |
+| donkeys | beach | short | Hold On To Your Hat | a gallop along the sands: hurdles, a detour and a very bouncy finish |
+| sandcastle | beach | medium | Tide's Coming In | a very big sandcastle: over the walls, down round the towers and into the moat |
+| regatta | beach | medium | Row Faster | a day on the water: lanes, locks, a weir, a bridge full of students and the last hundred metres |
+| coral | beach | medium | Do Not Feed The Fish | through a reef: caves, holes, and a current that has its own ideas |
+| jetski | beach | medium | Wake Up Call | flat out over the wake of something bigger |
+| joust | castle | short | A Knight Out | up and down the lists at people coming the other way |
+| armoury | castle | medium | Pointy End First | racks and racks of things on hinges, all of them loose |
+| belfry | castle | medium | Ask Not | down the inside of a bell tower at noon, with every bell going |
+| crypt | castle | medium | Rest In Pieces | under the chapel, under the floor under the chapel, and under that |
+| crusade | castle | epic | Sir Comes Last | there and very nearly back again: bridge, bog, giant, cave, siege and the long hill home |
+| comet | space | short | Tail End | one long fall with bits coming off it |
+| moonbase | space | medium | Small Step | everything in long slow bounds, and a few things nobody packed away |
+| launchpad | space | medium | T Minus A Bit | down the gantry, along the crawler and up, very briefly |
+| wormhole | space | medium | Lost In Transit | in one end and out of the other, over and over, and never the end you thought |
+| saturn | space | long | Put A Ring On It | round and round the rings, each one lower, tighter and more crowded |
+| quicksand | jungle | short | Sinking Feeling | soft ground, the hard bits in between, and not enough of them |
+| swamp | jungle | medium | See You Later | a swamp full of logs with teeth: boardwalks above, and the bit you were trying to avoid |
+| bamboo | jungle | medium | Pandamonium | a bamboo forest: tall green posts, creaking bridges and one very large round animal |
+| treehouse | jungle | medium | No Grown Ups | a den that got out of hand: ladders, ropes, a slide, trapdoors and a flag on top |
+| riverboat | jungle | epic | Up The Creek | a river from spring to sea: rapids, falls, a whirlpool, a boat on fire and a delta |
 
 ## Laying a track with lib/run.ts
 
@@ -134,3 +184,9 @@ The tracks from `airmail` to `wipeout` that start with `new Run({ ... })` are st
     node tools/catalog.ts
 
 `way` is the direction of every bend (l and r turn about 60 degrees further than L and R), `nerve` widens or narrows every open lip, `safe` raises the walls of single sections. Wide floors draw in by themselves before a narrow section; a spinner in the middle of a narrow road keeps batting people back, so use a hammer there.
+
+Pieces that pay for a hop or a dash without asking for one: `lanes` (side by side, to swap between), `ring` (a gallery with a floor under it), `holes` (floors with pieces out), `stones` (slab to slab), `winding` (a stair round a well), `hurdles` (slanted rows to hop) and `zigzag`.
+
+## Looks
+
+Every track after the first 90 has its own livery in `src/render/liveries.ts`: road colours and how they are laid, rails, sky and light. Give a new one something no other track in its world has, and compare a few pictures side by side. The wood, metal and glass parts and the little map in the menus follow it by themselves.

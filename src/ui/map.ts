@@ -1,4 +1,5 @@
 import type { ThemeId } from '../types.ts';
+import { LIVERIES } from '../render/liveries.ts';
 import type { TrackCard } from '../track/tracks/catalog.ts';
 
 /** Flat colours for the little track maps: ground, track edge, track. */
@@ -19,7 +20,7 @@ const drawn = new WeakMap<HTMLCanvasElement, string>();
 export function drawMap(cv: HTMLCanvasElement, t: TrackCard | null) {
   const id = t?.id ?? ''; if (drawn.get(cv) === id) return; drawn.set(cv, id);
   const g = cv.getContext('2d')!, W = cv.width, H = cv.height; g.fillStyle = t ? MAP[t.theme].bg : '#c3cee3'; g.fillRect(0, 0, W, H); if (!t || !t.map.lines.length) return;
-  const c = MAP[t.theme], { w: mw, h: mh, lines } = t.map, turn = mw > mh !== W > H, w = turn ? mh : mw, d = turn ? mw : mh, pad = Math.min(W, H) * 0.15, k = Math.min((W - pad * 2) / Math.max(1, w), (H - pad * 2) / Math.max(1, d));
+  const l = LIVERIES[t.id], hue = (x: string, i: number) => '#' + x.split(' ')[i], c = l ? { road: hue(l.road, l.trip ? 1 : 0), edge: hue(l.rail, 0) } : MAP[t.theme], { w: mw, h: mh, lines } = t.map, turn = mw > mh !== W > H, w = turn ? mh : mw, d = turn ? mw : mh, pad = Math.min(W, H) * 0.15, k = Math.min((W - pad * 2) / Math.max(1, w), (H - pad * 2) / Math.max(1, d));
   const X = (x: number, y: number) => W / 2 + (turn ? mh / 2 - y : x - mw / 2) * k, Y = (x: number, y: number) => H / 2 + (turn ? x - mw / 2 : y - mh / 2) * k;
   const lw = Math.max(H * 0.028, Math.min(H * 0.05, 26 * k)); g.lineJoin = 'round';
   // from the finish back to the start: the run goes downhill, so earlier parts cross over later ones
