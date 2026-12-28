@@ -1,16 +1,17 @@
-import type { Track, Vec3 } from '../types.ts';
+import type { MeshChunk, Track, Vec3 } from '../types.ts';
 import { START, STATUS } from '../types.ts';
 import { F, STRIDE } from '../sim/world.ts';
 import type { World } from '../sim/world.ts';
 import type { TrackIndex } from '../track/query.ts';
 import { atProgress } from '../track/query.ts';
+import { PREVIEW } from '../game/protocol.ts';
 import { lookAt, mul, perspective } from './math.ts';
 
 /** What the camera knows about a track beforehand: headings and slopes with loops ironed out, so it never follows a marble upside down. */
 interface Loop { ribbon: number; i0: number; i1: number; c: Vec3; r: number; yaw: number; side: number }
 interface Guide { yaw: Float32Array[]; slope: Float32Array[]; tube: Uint8Array[]; loopAt: Int16Array[]; loops: Loop[]; next: Int16Array; prev: Int16Array; /** gap in metres to the next ribbon */ gap: Float32Array; path: Float32Array /* x,y,z every 4 m of progress, heavily smoothed */; pn: number }
 /** Do the once-per-track sums ahead of time. */
-export const warmCamera = (t: Track) => { guideFor(t); viewsOf(t); };
+export const warmCamera = (t: Track) => { guideFor(t); };
 const guides = new WeakMap<Track, Guide>();
 
 const wrap = (a: number) => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
@@ -22,6 +23,8 @@ function blur(v: Float32Array, w: number) {
   for (let i = 0; i < n; i++) { const m = Math.min(w, i, n - 1 - i); let s = 0; for (let k = i - m; k <= i + m; k++) s += v[k]; o[i] = s / (2 * m + 1); }
   return o;
 }
+/** Like blur(), but as smooth at the ends as in the middle. */
+function melt(v: Float32Array, w: number) { const n = v.length, o = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0; for (let k = i - w; k <= i + w; k++) s += v[clamp(k, 0, n - 1)]; o[i] = s / (2 * w + 1); } return o; }
 function guideFor(t: Track): Guide {
   let g = guides.get(t); if (g) return g;
   g = { yaw: [], slope: [], tube: [], loopAt: [], loops: [], next: new Int16Array(t.ribbons.length).fill(-1), prev: new Int16Array(t.ribbons.length).fill(-1), gap: new Float32Array(t.ribbons.length), path: new Float32Array(0), pn: 0 };
@@ -61,28 +64,72 @@ function guideFor(t: Track): Guide {
   guides.set(t, g); return g;
 }
 
-interface Glimpse { at: number; side: number; up: number }
-const glimpses = new WeakMap<Track, Glimpse[]>();
-/** The liveliest stretch in each quarter of the course, and from where it can be seen without another deck in the way. */
-function viewsOf(t: Track): Glimpse[] {
-  let v = glimpses.get(t); if (v) return v; v = []; const g = guideFor(t), n = g.pn, score = new Float32Array(n), near = (x: number, y: number, z: number) => { let b = 1e18, at = 0; for (let k = 0; k < n; k++) { const d = (g.path[3 * k] - x) ** 2 + (g.path[3 * k + 1] - y) ** 2 + (g.path[3 * k + 2] - z) ** 2; if (d < b) { b = d; at = k; } } return at; };
-  for (const o of t.obstacles) score[near(o.pos[0], o.pos[1], o.pos[2])]++; for (const l of g.loops) score[near(l.c[0], l.c[1], l.c[2])] += 7;
-  for (const p of t.pads) { const r = t.ribbons[p.ribbon], i = Math.min(r.n - 1, Math.round(p.s0)); score[near(r.P[3 * i], r.P[3 * i + 1], r.P[3 * i + 2])] += p.kind === 'cannon' ? 7 : 0.5; }
-  for (let k = 1; k < n; k++) if (g.path[3 * k - 2] - g.path[3 * k + 1] > 1.6) score[k] += 0.4;
-  const live = blur(blur(score, 5), 3), P: Vec3 = [0, 0, 0], E: Vec3 = [0, 0, 0];
-  for (let q = 0; q < 4; q++) {
-    const a = Math.floor(n * (0.07 + 0.23 * q)), b = Math.floor(n * (0.07 + 0.23 * q + 0.19)); let at = a; for (let k = a; k <= b; k++) if (live[k] > live[at]) at = k;
-    const i = clamp(at, 5, n - 6), dx = g.path[3 * i + 15] - g.path[3 * i - 15], dz = g.path[3 * i + 17] - g.path[3 * i - 13], l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l; let best = 1e9, pick: Glimpse = { at: at * 4, side: 16, up: 15 };
-    for (let k = 0; k < 3; k++) P[k] = g.path[3 * i + k];
-    for (const up of [15, 10, 22]) for (const side of [16, -16, 26, -26]) {
-      E[0] = P[0] - fx * 15 - fz * side; E[1] = P[1] + up; E[2] = P[2] - fz * 15 + fx * side; let bad = up === 15 ? 0 : 1; const L = Math.hypot(E[0] - P[0], E[1] - P[1], E[2] - P[2]);
-      for (const r of t.ribbons) for (let j = 0; j < r.n; j += 3) { const x = r.P[3 * j] - P[0], y = r.P[3 * j + 1] - P[1], z = r.P[3 * j + 2] - P[2], w = (x * (E[0] - P[0]) + y * (E[1] - P[1]) + z * (E[2] - P[2])) / (L * L); if (w < 0.3 || w > 1.25) continue; const d = Math.hypot(x - (E[0] - P[0]) * w, y - (E[1] - P[1]) * w, z - (E[2] - P[2]) * w); if (d < 8) bad += 8 - d; }
-      if (bad < best) { best = bad; pick = { at: at * 4, side, up }; }
+/** The look at the course before a race, worked out once per track. Arrays hold SHOT.hz poses a second. */
+interface Shot { n: number; /** what it looks at: x,y,z */ look: Float32Array; /** how far off it must stand to have the lit-up stretch in the picture */ dist: Float32Array; yaw: number; turn: number; tilt: number; /** how far above the grid it comes in on the way home */ lift: number; /** x,y,z of the road at even steps from gate to finish */ road: Float32Array }
+const SHOT = { hz: 30, home: 3.1, back: 0.3, tan: Math.tan(0.525) };
+const shots = new WeakMap<Track, Shot>();
+/** How far down the course the light is, 0..1, when a share u of the run down has gone by. */
+const along = (u: number) => { u = clamp(u, 0, 1); return 0.85 * u + 0.15 * ss(u); };
+const smoother = (x: number) => { x = clamp(x, 0, 1); return x * x * x * (x * (6 * x - 15) + 10); };
+/** Height on the way home from y to h, x = 0..1: climb first, then come down onto the grid from above, never up from underneath it. */
+const climb = (y: number, h: number, lift: number, x: number) => y + (h + lift - y) * smoother(x / 0.65) - lift * smoother((x - 0.4) / 0.6);
+
+/** The way home seen from above, w = 0..1 from p to h: it swings out to come in along (sx,sz), the line it ends up looking down, so that the grid stays in the picture. */
+const swing = (p: number, h: number, s: number, L: number, w: number) => (1 - w) * (1 - w) * p + 2 * (1 - w) * w * (h + s * L) + w * w * h;
+const runUp = (d: number) => clamp(d * 0.35, 20, 130);
+
+/** The highest thing in every 6 m square: rough, but enough to keep a camera out of hills and towers. */
+function skyline(t: Track, chunks: MeshChunk[]) {
+  const S = 6, pad = 460, x0 = t.min[0] - pad, z0 = t.min[2] - pad, w = Math.ceil((t.max[0] - t.min[0] + 2 * pad) / S), h = Math.ceil((t.max[2] - t.min[2] + 2 * pad) / S), top = new Float32Array(w * h).fill(-1e9);
+  for (const { pos: p, idx } of chunks) for (let i = 0; i < idx.length; i += 3) {
+    const a = 3 * idx[i], b = 3 * idx[i + 1], c = 3 * idx[i + 2], m = Math.max(Math.abs(p[a] - p[b]), Math.abs(p[a] - p[c]), Math.abs(p[b] - p[c]), Math.abs(p[a + 2] - p[b + 2]), Math.abs(p[a + 2] - p[c + 2]), Math.abs(p[b + 2] - p[c + 2])), k = Math.min(40, Math.ceil(m / S));
+    for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) {
+      const f = k ? u / k : 0, g = k ? v / k : 0, e = 1 - f - g, x = Math.floor((p[a] * e + p[b] * f + p[c] * g - x0) / S), z = Math.floor((p[a + 2] * e + p[b + 2] * f + p[c + 2] * g - z0) / S); if (x < 0 || z < 0 || x >= w || z >= h) continue;
+      const y = p[a + 1] * e + p[b + 1] * f + p[c + 1] * g; if (y > top[z * w + x]) top[z * w + x] = y;
     }
-    v.push(pick);
   }
-  glimpses.set(t, v); return v;
+  return (x: number, z: number) => { const i = Math.floor((x - x0) / S), j = Math.floor((z - z0) / S); return i < 0 || j < 0 || i >= w || j >= h ? -1e9 : top[j * w + i]; };
 }
+
+/** Choose how the preview goes round this track, given its scenery. Does nothing the second time. */
+export function planShot(t: Track, scenery: MeshChunk[]): void {
+  if (shots.has(t)) return; const dur = PREVIEW, N = 320, road = new Float32Array(N * 3);
+  for (let k = 0; k < N; k++) { const a = atProgress(t, Math.min(t.length - 0.5, (k * t.length) / (N - 1))); for (let q = 0; q < 3; q++) road[3 * k + q] = a.ribbon.P[3 * a.i + q] + a.ribbon.U[3 * a.i + q] * 0.8; }
+  const run = dur - SHOT.home, n = Math.ceil(run * SHOT.hz) + 1, axis = [0, 1, 2].map(() => new Float32Array(n)), far = new Float32Array(n), w = Math.round(SHOT.hz * 1.1), on = (i: number) => Math.round(along(i / (n - 1)) * (N - 1));
+  for (let i = 0; i < n; i++) { const a = on(i - w), b = on(i + w); for (let k = a; k <= b; k++) for (let q = 0; q < 3; q++) axis[q][i] += road[3 * k + q] / (b - a + 1); } // the middle of the stretch lit up lately and about to be
+  const sm = axis.map((x) => melt(melt(x, w >> 1), w >> 1)), look = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) look[3 * i + q] = sm[q][i];
+  for (let i = 0; i < n; i++) { const a = on(i - w), b = on(i + w * 0.6); for (let k = a; k <= b; k++) far[i] = Math.max(far[i], Math.hypot(road[3 * k] - look[3 * i], road[3 * k + 1] - look[3 * i + 1], road[3 * k + 2] - look[3 * i + 2])); }
+  const dist = melt(melt(melt(far.map((r) => clamp((0.95 * r) / SHOT.tan, 70, 420)), w), w >> 1), w >> 1), top = skyline(t, scenery);
+  let best = Infinity, pick = { yaw: 0, turn: 1.5, tilt: 0.62, lift: 0, zoom: 1 }; const cx = (t.min[0] + t.max[0]) / 2, cz = (t.min[2] + t.max[2]) / 2, gate = [road[0], road[1], road[2]];
+  const sx = -Math.cos(t.spawnYaw), sz = Math.sin(t.spawnYaw), home = Math.atan2(0.81 * Math.sin(t.spawnYaw) + 0.58 * sx, 0.81 * Math.cos(t.spawnYaw) + 0.58 * sz); // the side from which lineup() first sees the grid: end up on it, and the way home is a straight glide
+  const hx = gate[0] + Math.sin(home) * 14, hy = gate[1] + 5, hz = gate[2] + Math.cos(home) * 14;
+  /** 0..1: how near road is to the lens, seen from r metres */
+  const close = (x: number, y: number, z: number, r: number) => { let m = r * r; for (let j = 0; j < 3 * N; j += 6) { const d = (road[j] - x) ** 2 + (road[j + 1] - y) ** 2 + (road[j + 2] - z) ** 2; if (d < m) m = d; } return 1 - Math.sqrt(m) / r; };
+  const gx = hx - Math.sin(home) * 14, gz = hz - Math.cos(home) * 14, ax = 3 * (n - 1); // roughly the grid, seen from where lineup() starts
+  for (const tilt of [0.55, 0.75, 0.95, 1.15]) for (const zoom of [1, 0.88, 1.25]) for (const off of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3]) for (const turn of [1.5, -1.5, 0.8, -0.8, 2.2, -2.2]) {
+    const y0 = home + off - turn, c = Math.cos(tilt), up = Math.sin(tilt); let bad = tilt * 5 + Math.abs(off) * 5 + (zoom === 1 ? 0 : 3) + (Math.abs(turn) === 1.5 ? 0 : 1.5), ex = 0, ey = 0, ez = 0;
+    for (let i = 0; i < n && bad < best + (n - i) / 6; i += 6) {
+      const y = y0 + (turn * i) / (n - 1), L = dist[i] * zoom; ex = look[3 * i] + Math.sin(y) * c * L; ey = look[3 * i + 1] + up * L; ez = look[3 * i + 2] + Math.cos(y) * c * L;
+      bad -= Math.hypot(ex - cx, ez - cz) / 600; if (top(ex, ez) > ey - 12) bad += 8; bad += close(ex, ey, ez, 60) * 2; { const u = 0.12 * L, nx = ex - Math.sin(y) * c * u, nz = ez - Math.cos(y) * c * u, ny = ey - up * u; for (const o of [-0.45, 0, 0.45]) if (top(nx + Math.cos(y) * o * u * 2, nz - Math.sin(y) * o * u * 2) > ny - 0.35 * u) bad += 0.7; } // nothing big right in front of the lens either
+      for (const o of [-24, -14, -6, 0, 6]) { // can it see the light, and the road just before and after it?
+        const j = 3 * on(i + o), x = road[j], h = road[j + 1], z = road[j + 2]; let hid = 0;
+        for (let q = 1; q < 24; q++) { const u = q / 24, py = h + (ey - h) * u; if (top(x + (ex - x) * u, z + (ez - z) * u) > py) hid = 1; }
+        bad += hid * (o ? 1 : 2);
+      }
+    }
+    if (bad >= best) continue;
+    bad += Math.max(0, Math.hypot(ex - hx, ey - hy, ez - hz) - 520) / 40; let lift = 0, low = Infinity; for (const l of [35, 60, 100, 160, 240]) { let hit = l / 60; let px = 0, py = 0, pz = 0; const R = runUp(Math.hypot(ex - hx, ez - hz));
+      for (let q = 1; q <= 24; q++) {
+        const u = q / 24, r = smoother(u), v = smoother(u / 0.7), x = swing(ex, hx, Math.sin(home), R, r), z = swing(ez, hz, Math.cos(home), R, r), y = climb(ey, hy, l, u); if (q < 23 && top(x, z) > y - 5) hit += 3; if (q < 18) hit += close(x, y, z, 45) * 2;
+        let vx = look[ax] + (gx - look[ax]) * v - x, vy = look[ax + 1] + (hy - 5 - look[ax + 1]) * v - y, vz = look[ax + 2] + (gz - look[ax + 2]) * v - z; const m = Math.hypot(vx, vy, vz) || 1; vx /= m; vy /= m; vz /= m; const f = smoother((u - 0.6) / 0.4); vx += (-Math.sin(home) - vx) * f; vy += (-0.25 - vy) * f; vz += (-Math.cos(home) - vz) * f; const m2 = Math.hypot(vx, vy, vz) || 1; vx /= m2; vy /= m2; vz /= m2;
+        if (q > 1) hit += 8 * Math.max(0, Math.acos(Math.min(1, vx * px + vy * py + vz * pz)) - 0.15); px = vx; py = vy; pz = vz; // no whipping round
+      }
+      if (hit < low) { low = hit; lift = l; } }
+    bad += low; if (bad < best) { best = bad; pick = { yaw: y0, turn, tilt, lift, zoom }; }
+  }
+  shots.set(t, { n, look, dist: dist.map((d) => d * pick.zoom), road, ...pick });
+}
+const shotOf = (t: Track): Shot => { planShot(t, []); return shots.get(t)!; };
 /** Height of segment g's surface over (x,z), or NaN if that column misses it. */
 function surfaceY(ix: TrackIndex, g: number, x: number, z: number, margin: number): number {
   const r = ix.track.ribbons[ix.segRibbon[g]], e = ix.segI[g], a = 3 * e, { P, T, N, U } = r, R = r.R[e];
@@ -102,6 +149,8 @@ export interface CamOpts { /** width / height; defaults to the aspect field */ a
  */
 export class ChaseCam {
   eye: Vec3 = [0, 0, 0];
+  /** How many times further than usual one can see (the preview looks from afar). */
+  haze = 1;
   readonly view = new Float32Array(16); readonly proj = new Float32Array(16); readonly viewProj = new Float32Array(16);
   /** vertical, radians */ fov = 1; aspect = 16 / 9; near = 0.2; far = 420;
   /** camera yaw, radians (yaw 0 looks along +z) */ yaw = 0;
@@ -270,7 +319,8 @@ export class ChaseCam {
   private follow(a: Vec3, x: number, y: number, z: number, vx: number, vy: number, vz: number, k: number, ky: number, ff: number, dt: number) {
     const q = Math.exp(-k * dt), qy = Math.exp(-ky * dt); a[0] = x + (a[0] + vx * dt - x) * q; a[2] = z + (a[2] + vz * dt - z) * q; a[1] = y + (a[1] + vy * ff * dt - y) * qy;
   }
-  private finish(aspect: number | undefined, dt: number, still = this.still) {
+  private finish(aspect: number | undefined, dt: number, still = this.still, haze = 1) {
+    this.haze = haze;
     if (aspect) this.aspect = aspect;
     let { pitch, vyaw } = this; const e = this.eye;
     if (this.hand < 1) { // coming out of the intro
@@ -285,7 +335,7 @@ export class ChaseCam {
     const c = Math.cos(pitch); this.tgt[0] = e[0] + Math.sin(vyaw) * c; this.tgt[1] = e[1] + Math.sin(pitch); this.tgt[2] = e[2] + Math.cos(vyaw) * c;
     // on narrow windows keep the horizontal view from closing up
     const wide = this.fov + this.punch * 0.22, fov = this.aspect < 1.2 ? 2 * Math.atan(Math.tan(wide / 2) * Math.min(1.7, 1.2 / this.aspect)) : wide;
-    lookAt(this.view, e, this.tgt, this.up); perspective(this.proj, fov, this.aspect, this.near, this.far); if (squash) { this.proj[0] *= 1 + squash; this.proj[5] *= 1 - squash; } mul(this.viewProj, this.proj, this.view);
+    lookAt(this.view, e, this.tgt, this.up); perspective(this.proj, fov, this.aspect, this.near * haze, this.far * haze); if (squash) { this.proj[0] *= 1 + squash; this.proj[5] *= 1 - squash; } mul(this.viewProj, this.proj, this.view);
   }
 
   /**
@@ -303,14 +353,31 @@ export class ChaseCam {
     const p = this.from; p[0] = e[0]; p[1] = e[1]; p[2] = e[2]; this.fromYaw = this.vyaw; this.fromPitch = this.pitch; this.yaw = this.vyaw; this.cut = true; this.hand = 0;
   }
   /**
-   * Before the countdown: a few glimpses of the course in the order they will come, each gliding along one stretch where something goes on.
-   * Which stretches those are has nothing to do with shortcuts; those are for the players to find.
+   * Before the countdown, one unbroken shot: a light runs down the whole course from the gate to the finish and the camera goes round the outside with it,
+   * far enough off to show how that part hangs together, then it comes home to where lineup() begins.
+   * It follows the road as laid; other ways down are for the players to find.
    */
   preview(t: number, track: Track, dur: number) {
-    const v = viewsOf(track), n = v.length, u = clamp(t / dur, 0, 0.9999) * n, k = Math.floor(u), g = guideFor(track), { at, side, up } = v[k], m = this.still ? 0.5 : u - k, e = this.eye, p = this.from, q = this.tgt;
-    this.path(g, at - 20, p); this.path(g, at + 20, q); const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l; this.path(g, at + (m - 0.5) * 44, p);
-    e[0] = p[0] - fx * 15 - fz * side; e[1] = p[1] + up; e[2] = p[2] - fz * 15 + fx * side; this.path(g, at + (m - 0.5) * 44 + 8, q);
-    const gx = q[0] - e[0], gy = q[1] - e[1], gz = q[2] - e[2]; this.vyaw = Math.atan2(gx, gz); this.pitch = Math.atan2(gy, Math.hypot(gx, gz)); this.fov = 1.05; this.hand = 1; this.finish(undefined, 0, true); this.yaw = this.vyaw; this.cut = true;
+    const v = shotOf(track), run = dur - SHOT.home, e = this.eye, p = this.from, q = this.tgt; t = clamp(t, 0, dur);
+    this.lineup(0, track, 2.6); const hx = e[0], hy = e[1], hz = e[2], c0 = Math.cos(this.pitch), D = 12, lx = hx + Math.sin(this.vyaw) * c0 * D, ly = hy + Math.sin(this.pitch) * D, lz = hz + Math.cos(this.vyaw) * c0 * D;
+    const at = (u: number, look: Vec3, eye: Vec3) => {
+      const f = clamp(u / run, 0, 1) * (v.n - 1), a = Math.min(v.n - 2, Math.floor(f)), w = f - a; for (let k = 0; k < 3; k++) look[k] = v.look[3 * a + k] * (1 - w) + v.look[3 * a + 3 + k] * w;
+      const L = (v.dist[a] * (1 - w) + v.dist[a + 1] * w) * (this.aspect < 1 ? Math.min(1.7, 1 / this.aspect) : 1), y = v.yaw + v.turn * (this.still ? 0.5 : u / run), c = Math.cos(v.tilt); eye[0] = look[0] + Math.sin(y) * c * L; eye[1] = look[1] + Math.sin(v.tilt) * L; eye[2] = look[2] + Math.cos(y) * c * L;
+    };
+    at(t, q, p); let gx = q[0], gy = q[1], gz = q[2]; const x = (t - run + SHOT.back) / (SHOT.home + SHOT.back), w = smoother(x), s = smoother(x / 0.7); // on the way home the eyes go first
+    gx += (lx - gx) * s; gy += (ly - gy) * s; gz += (lz - gz) * s;
+    const R = runUp(Math.hypot(p[0] - hx, p[2] - hz)), cl = Math.hypot(lx - hx, lz - hz) || 1; e[0] = swing(p[0], hx, (hx - lx) / cl, R, w); e[1] = climb(p[1], hy, v.lift, x); e[2] = swing(p[2], hz, (hz - lz) / cl, R, w);
+    gx -= e[0]; gy -= e[1]; gz -= e[2]; const d = Math.hypot(gx, gy, gz), f = smoother((x - 0.6) / 0.4); // close in, settle on the final direction rather than on a point rushing by
+    gx = (gx / d) * (1 - f) + ((lx - hx) / D) * f; gy = (gy / d) * (1 - f) + ((ly - hy) / D) * f; gz = (gz / d) * (1 - f) + ((lz - hz) / D) * f; this.vyaw = Math.atan2(gx, gz); this.pitch = Math.atan2(gy, Math.hypot(gx, gz)); this.fov = 1.05 - 0.01 * w; this.hand = 1; this.finish(undefined, 0, true, Math.max(1, d / 130)); this.yaw = this.vyaw; this.cut = true;
+  }
+  /** The light of preview(): fills `out` (Frame.particles format) and returns how many. It stays on behind the front runner, so the course draws itself. */
+  trail(t: number, track: Track, dur: number, out: Float32Array): number {
+    const v = shotOf(track), run = dur - SHOT.home, N = v.road.length / 3, f = along(t / run) * (N - 1), n = Math.min(N, Math.floor(f) + 1), e = this.eye, fade = 1 - ss((t - run) / 1.2); if (fade <= 0) return 0;
+    for (let k = 0, o = 0; k < n; k++, o += 8) {
+      const x = v.road[3 * k], y = v.road[3 * k + 1], z = v.road[3 * k + 2], d = Math.hypot(x - e[0], y - e[1], z - e[2]), head = Math.max(0, 1 - (f - k) / 14);
+      out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = d * (0.0065 + 0.009 * head * head); out[o + 4] = 1; out[o + 5] = 0.86 + 0.14 * head; out[o + 6] = 0.2 + 0.7 * head; out[o + 7] = fade * (0.8 + 0.2 * head) * Math.min(1, d / 40);
+    }
+    return n;
   }
   /**
    * Fly-over. Without `dur` it wanders down the whole course and starts over (menus). With `dur` it sweeps back up the

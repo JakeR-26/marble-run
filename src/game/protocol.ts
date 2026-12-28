@@ -11,7 +11,7 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 10;
+export const GAME_PROTOCOL = 11;
 export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25; // host -> client
 
@@ -91,8 +91,8 @@ export interface Winner { slot: number; name: string }
 export interface Cut { slot: number; name: string; metres: number }
 /** From this many metres skipped a shortcut is big enough for a replay. */
 export const bigCut = (length: number) => Math.max(70, length * 0.05);
-/** Seconds of flying round the track before the marbles are shown on the grid. */
-export const PREVIEW = 7;
+/** Seconds of looking over the course before the marbles are shown on the grid: down it from gate to finish, then home. */
+export const PREVIEW = 10;
 export interface MatchState extends RoomState { /** of the race just run, or null */ cut: Cut | null; won: Winner[]; awards: Award[]; /** for every race so far: slot -> place, negative if it did not get home, 0 if it was not in it */ places: number[][] }
 export const matchOf = (s: RoomState): Pick<MatchState, 'won' | 'awards' | 'places'> => { const m = s as Partial<MatchState>; return { won: m.won ?? [], awards: m.awards ?? [], places: m.places ?? [] }; };
 

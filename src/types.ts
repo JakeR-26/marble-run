@@ -137,6 +137,7 @@ export interface Frame {
   marbles: MarbleDraw[]; marbleCount: number;
   models: ModelDraw[]; modelCount: number;
   particles: Float32Array; particleCount: number;
+  /** The fog stands this many times further off than the theme says (default 1). */ haze?: number;
   shadows: Float32Array; shadowCount: number; // 8 floats: x,y,z, nx,ny,nz, radius, alpha. dark blobs lying on the track
 }
 export interface Skin { size: number; /** equirectangular: width=2*size,height=size, RGBA */ pixels: Uint8Array; gloss: number; metal: number; glass: number }

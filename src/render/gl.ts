@@ -443,7 +443,7 @@ export function createGlRenderer(canvas: HTMLCanvasElement): GlRenderer | null {
   }
 
   function render(f: Frame) {
-    const t = theme; if (lost || disposed || !t) return;
+    if (lost || disposed || !theme) return; const hz = f.haze ?? 1, t = hz === 1 ? theme : { ...theme, fogNear: theme.fogNear * hz, fogFar: theme.fogFar * hz };
     const e = f.eye, v = f.view, fogK = 1 / Math.max(1e-3, t.fogFar - t.fogNear);
     stats.triangles = stats.draws = 0; frustumPlanes(planes, f.viewProj);
     // the sky covers every pixel the scene does not, but clearing colour too lets tilers and SwiftShader skip a load

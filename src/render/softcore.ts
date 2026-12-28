@@ -79,6 +79,10 @@ export class SoftCore {
   }
 
   render(f: Frame) {
+    const own = this.theme, hz = f.haze ?? 1; if (hz !== 1) this.theme = { ...own, fogNear: own.fogNear * hz, fogFar: own.fogFar * hz };
+    this.draw(f); this.theme = own;
+  }
+  private draw(f: Frame) {
     this.frame = f;
     this.z.fill(0);
     this.stats.chunks = this.stats.tris = 0;

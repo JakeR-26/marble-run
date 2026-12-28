@@ -5,7 +5,7 @@ import { World, F, STRIDE } from '../sim/world.ts';
 import { botInput } from '../sim/bot.ts';
 import { surfaceBelow } from '../track/query.ts';
 import { getTrack, trackIds } from '../track/tracks/index.ts';
-import { ChaseCam, warmCamera } from '../render/camera.ts';
+import { ChaseCam, planShot, warmCamera } from '../render/camera.ts';
 import { raysFor } from '../render/meshkit.ts';
 import { Fx } from '../render/fx.ts';
 import { DEFAULT_LOOK, randomLook } from '../render/skins.ts';
@@ -132,7 +132,8 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
     jobs.push(() => { try { t = getTrack(id); } catch { /* not a track we know */ } });
     later(indexOf); later((t) => new World(t, MAX_PLAYERS, indexOf(t))); later(warmCamera); later((t) => view.warm(t, 2));
     const show = (t: Track) => { warmed.add(id); if (session && !session.world) view.setTrack(t); };
-    later((t) => buildAway(id, (r) => { if (id !== warmId) return; if (r) { view.adopt(t, r.mesh, r.scenery); later(show); } else { later(raysFor); later((t) => view.warm(t, 0)); later((t) => view.warm(t, 1)); later(show); } }));
+    const shot = (t: Track) => planShot(t, view.warm(t, 1).scenery!);
+    later((t) => buildAway(id, (r) => { if (id !== warmId) return; if (r) { view.adopt(t, r.mesh, r.scenery); later(shot); later(show); } else { later(raysFor); later((t) => view.warm(t, 0)); later((t) => view.warm(t, 1)); later(shot); later(show); } }));
   }
   function work(now: number) { if (!jobs.length || now < jobAt) return; const n = jobs.length, t = performance.now(); jobs.shift()!(); const ms = performance.now() - t; if (ms > slow[0]) { slow[0] = ms; slow[1] = warmId + ' jobs left ' + (n - 1); } jobAt = performance.now() + Math.max(50, ms * 1.5); }
 
@@ -168,7 +169,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
       view.pace(gap, t0); view.setTrack(t); syncLooks(s); cam.aspect = innerWidth / (innerHeight || 1); const time = s.raceTime(), m = mask(s); if (s.state.phase === 'race' && time > 0) rec.push(s, w, time);
       if (replay) { again(s, replay, t, dt, now); return; }
       drama.update(w, time, dt, m, s.mySlot); const i = target(s); s.pose(i, mine); cam.still = still.matches;
-      if (time < -COUNT) cam.preview(time + COUNT + PREVIEW, t, PREVIEW);
+      if (time < -COUNT) { planShot(t, view.warm(t, 1).scenery!); cam.preview(time + COUNT + PREVIEW, t, PREVIEW); view.lit = cam.trail(time + COUNT + PREVIEW, t, PREVIEW, view.lights); }
       else if (time < -0.9) { cam.lineup(time + COUNT, t, COUNT - 0.9); if (time > -3 && Math.ceil(-time) !== beep) sound.countdown((beep = Math.ceil(-time))); }
       else { if (time < 0 && beep !== 1) sound.countdown((beep = 1)); if (time > 0) beep = 0; cam.update(dt, mine, w, i); }
       follow(time < 0 ? -1 : i); if (time < 0) followDist = 3;

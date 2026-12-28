@@ -116,7 +116,7 @@ export class View {
   }
 
   /** ---- one frame: begin(), marble() for each, end() ---- */
-  begin(cam: ChaseCam, time: number) { const f = this.frame; f.eye = cam.eye; f.view = cam.view; f.proj = cam.proj; f.viewProj = cam.viewProj; f.time = time; f.marbleCount = f.modelCount = f.shadowCount = 0; }
+  begin(cam: ChaseCam, time: number) { const f = this.frame; f.eye = cam.eye; f.view = cam.view; f.proj = cam.proj; f.viewProj = cam.viewProj; f.haze = cam.haze; f.time = time; f.marbleCount = f.modelCount = f.shadowCount = 0; }
   /** p: x,y,z,quat. surface normal n and height above it for the shadow; height < 0 = no shadow */
   marble(i: number, p: Float32Array, alpha: number, ground: Float32Array | null, hat = true) {
     const f = this.frame, m = f.marbles[f.marbleCount++], l = this.looks[i];
@@ -126,7 +126,9 @@ export class View {
     if (h >= 0) { const d = f.models[f.modelCount++], a = d.m, yaw = Math.hypot(p[7], p[9]) > 0.6 ? (this.yaws[i] = Math.atan2(p[7], p[9])) : this.yaws[i], c = Math.cos(yaw), s = Math.sin(yaw); d.model = h; d.tint = 1; a.fill(0); a[0] = c * k; a[2] = -s * k; a[5] = k; a[8] = s * k; a[10] = c * k; a[12] = p[0]; a[13] = p[1]; a[14] = p[2]; a[15] = 1; }
     if (ground) { const o = f.shadowCount++ * 8, s = f.shadows; for (let q = 0; q < 6; q++) s[o + q] = ground[q]; s[o + 6] = r * (1.05 + ground[6] * 0.12); s[o + 7] = 0.5 / (1 + ground[6] * 0.5) * alpha; }
   }
-  private parts = new Float32Array(600 * 8);
+  private parts = new Float32Array(1000 * 8);
+  /** Extra lights for this frame, in the particle format (the run down the course before a race). */
+  readonly lights = new Float32Array(400 * 8); lit = 0;
   private yaws = new Float32Array(MAX_MARBLES);
   end(track: Track, simTime: number, raceTime: number, fx: Fx) {
     this.stepSkins(); const f = this.frame; if (!this.skins.length) f.marbleCount = 0;
@@ -134,6 +136,7 @@ export class View {
     // thin out particles right in front of the lens: they hide the road and cost the CPU renderers a lot of fill
     const a = fx.particles, b = this.parts, e = f.eye; let n = 0;
     for (let i = 0, o = 0; i < fx.count; i++, o += 8) { const d = Math.hypot(a[o] - e[0], a[o + 1] - e[1], a[o + 2] - e[2]), k = (d - 2.5) / 5; if (k <= 0.05) continue; for (let j = 0; j < 8; j++) b[n + j] = a[o + j]; if (k < 1) b[n + 7] *= k; n += 8; }
+    if (this.lit) { b.set(this.lights.subarray(0, this.lit * 8), n); n += this.lit * 8; this.lit = 0; }
     f.particles = b; f.particleCount = n >> 3; if (!this.probe) { this.r.render(f); return; }
     const gl = this.r.kind === 'webgl' ? this.canvas.getContext('webgl2') : null, t = gl ? performance.now() : this.t0; this.r.render(f);
     if (gl) { if (gl.isContextLost()) { this.probe = 0; return; } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.pixel); } // GL works in another process: only reading back waits for it
