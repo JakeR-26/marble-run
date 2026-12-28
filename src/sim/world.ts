@@ -7,7 +7,7 @@ import { flipperAngle, flipperRate, pistonUp, trapOpen } from './motion.ts';
 
 /** All feel knobs in one place. */
 export const TUNE = {
-  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** what counts as a loop (1/m of upward bend), how much steering gains there per m/s2 of pressure, and the most it may push as a share of that pressure */ loopBend: 0.06, loopBite: 0.12, loopMost: 0.5, /** height of the hop (m), the same for everybody, and the least time between two */ hop: 0.6, hopEvery: 0.6, /** a hop is well timed from this long before landing, */ tapEarly: 0.15, /** until this long after it, or this long either side of a lip */ tapLate: 0.12, /** how much of the energy of a big drop such a landing turns into speed, and the most that adds (m/s) */ keepDrop: 0.6, keepMost: 5, /** off the lip of a ramp: times the speed, at most so much more (m/s), and times the hop */ lipSpeed: 1.12, lipMost: 3, lipHop: 1.2,
+  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** what counts as a loop (1/m of upward bend), how much steering gains there per m/s2 of pressure, and the most it may push as a share of that pressure */ loopBend: 0.06, loopBite: 0.12, loopMost: 0.5, /** a spiral: bends one way for at least this long, tighter than so much (1/m), and counts in full from so long (radians); steering in from its outer wall takes off up to all of the sideways pressure, half of it at a push of so much (m/s2) */ coilFrom: 3.8, coilBend: 0.005, coilFull: 5, coilHalf: 0.5, /** height of the hop (m), the same for everybody, and the least time between two */ hop: 0.6, hopEvery: 0.6, /** a hop is well timed from this long before landing, */ tapEarly: 0.15, /** until this long after it, or this long either side of a lip */ tapLate: 0.12, /** how much of the energy of a big drop such a landing turns into speed, and the most that adds (m/s) */ keepDrop: 0.6, keepMost: 5, /** off the lip of a ramp: times the speed, at most so much more (m/s), and times the hop */ lipSpeed: 1.12, lipMost: 3, lipHop: 1.2,
   /** seconds between two dashes, and before the first */ dashEvery: 3, dashFirst: 2, /** at this speed a dash is as much forward as sideways */ dashTurn: 28, /** how much of the forward part counts: it is for dodging, not for speeding */ dashOn: 0.35, /** a dash goes full out for this long (s), then the marble bites again: per second, on the ground only */ dashFull: 0.18, dashGrip: 4.5, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
   restitution: 0.22, bounceMin: 2.2, friction: 0.55, lateralDamp: 0.35, pivotDamp: 0.8,
   marbleRest: 0.85, marbleRestMin: 0.8, /** extra bump speed when marbles knock, eased in with impact */ marbleKick: 1.6, /** and this much more from a dash */ dashKick: 5, marbleFriction: 0.08, pegRest: 0.45, bumperSpeed: 9,
@@ -42,7 +42,7 @@ export const SIZES: Record<SizeId, { r: number; m: number; turn: number; dash: n
 export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large'];
 const R_MAX = 0.6;
 /** Per-track tables shared by all worlds on the same index: where to put a marble back, finish planes, obstacle reach. */
-interface Prep { /** per ribbon: 1 where it ends in mid-air, not in more road */ lip: Uint8Array; /** per ribbon: true derivative of the centre line at each sample (loops drift sideways, so T is not it) */ dP: Float32Array[]; spot: Int32Array; finish: Float64Array; finishSeg: Int32Array; obs: Float64Array; /** obstacles within reach of each 6 m column of the map */ obsCells: Map<number, Int32Array>; /** per segment: the patches lying on it, and the trapdoors among them (null = none) */ pads: (Int32Array | null)[]; traps: (Pad[] | null)[]; ground: (x: number, z: number) => number }
+interface Prep { /** per ribbon: 1 where it ends in mid-air, not in more road */ lip: Uint8Array; /** per ribbon: true derivative of the centre line at each sample (loops drift sideways, so T is not it) */ dP: Float32Array[]; /** per ribbon and sample: how tightly it bends to the side (1/m, right is positive) where it is part of a long spiral, else 0 */ coil: Float32Array[]; spot: Int32Array; finish: Float64Array; finishSeg: Int32Array; obs: Float64Array; /** obstacles within reach of each 6 m column of the map */ obsCells: Map<number, Int32Array>; /** per segment: the patches lying on it, and the trapdoors among them (null = none) */ pads: (Int32Array | null)[]; traps: (Pad[] | null)[]; ground: (x: number, z: number) => number }
 const PREP = new WeakMap<TrackIndex, Prep>();
 
 /**
@@ -123,6 +123,13 @@ export class World {
     const k = ((T[b] - T[a]) * U[a] + (T[b + 1] - T[a + 1]) * U[a + 1] + (T[b + 2] - T[a + 2]) * U[a + 2]) / (r.S[e + 1] - r.S[e]); if (k < TUNE.loopBend) return 0;
     const v = s[o + 3] * T[a] + s[o + 4] * T[a + 1] + s[o + 5] * T[a + 2]; return v > 4 ? v * v * k : 0;
   }
+  /** How hard (m/s2) a long spiral slings the marble against its outer wall, as far as steering that way (1 right, -1 left) leads off it; fades out towards the middle of the road. */
+  private slung(o: number, way: number): number {
+    const s = this.s, seg = s[o + F.SEG], id = this.index.segRibbon[seg], e = this.index.segI[seg], k = this.prep.coil[id][e] * way; if (k <= 0) return 0;
+    const r = this.track.ribbons[id], a = 3 * e, P = r.P, N = r.N, U = r.U, T = r.T, v = s[o + 3] * T[a] + s[o + 4] * T[a + 1] + s[o + 5] * T[a + 2]; if (v <= 4) return 0;
+    const x = s[o] - P[a], y = s[o + 1] - P[a + 1], z = s[o + 2] - P[a + 2], out = Math.atan2(-way * (x * N[a] + y * N[a + 1] + z * N[a + 2]), r.R[e] - (x * U[a] + y * U[a + 1] + z * U[a + 2])) / (way > 0 ? r.aL[e] : r.aR[e]);
+    return out <= 0 ? 0 : v * v * k * Math.min(1, out * 2.5);
+  }
   /** Is the marble within reach of the lip of a ramp, about to leave it or only just gone? */
   private atLip(o: number): boolean {
     const s = this.s, seg = s[o + F.SEG], id = this.index.segRibbon[seg]; if (this.prep.lip[id] === 0) return false;
@@ -180,9 +187,9 @@ export class World {
     if (inp) {
       const h = sqrt(vx * vx + vz * vz), seg = s[o + F.SEG], r = this.track.ribbons[this.index.segRibbon[seg]], k = 3 * this.index.segI[seg], T = r.T;
       if (inp & IN_RESET && (inp & IN_RESET) !== IN_RESET) {
-        const push = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn, hold = g ? this.pressed(o) : 0;
-        if (hold > 0 || (g && sp > 1.5 && this.facing(o)[1] < 0.2)) { // round a loop or upside down: along the surface, whichever way up that is, and with more bite the harder the marble is pressed on
-          const n = this.facing(o), f = (Math.abs(push) < TUNE.loopMost * hold ? Math.sign(push) * Math.min(TUNE.loopMost * hold, Math.abs(push) * (1 + hold * TUNE.loopBite)) : push) * DT / sp;
+        const push = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn, hold = g ? this.pressed(o) : 0, side = g && push !== 0 ? this.slung(o, Math.sign(push)) : 0;
+        if (hold > 0 || side > 0 || (g && sp > 1.5 && this.facing(o)[1] < 0.2)) { // round a loop, off the outer wall of a spiral or upside down: along the surface, whichever way up that is, and with more bite the harder the marble is pressed on
+          const n = this.facing(o), own = Math.abs(push), most = Math.max(own, Math.min(TUNE.loopMost * hold, own * (1 + hold * TUNE.loopBite)), own + (side * own) / (own + TUNE.coilHalf)), f = Math.sign(push) * most * DT / sp;
           vx += (s[o + 4] * n[2] - s[o + 5] * n[1]) * f; vy += (s[o + 5] * n[0] - s[o + 3] * n[2]) * f; vz += (s[o + 3] * n[1] - s[o + 4] * n[0]) * f;
         } else {
         // heading: along travel, or along the ribbon when nearly stopped
@@ -633,5 +640,13 @@ function prepare(track: Track, ix: TrackIndex): Prep {
     const z = 3 * (r.n - 1), x = r.P[z], y = r.P[z + 1], h = r.P[z + 2]; if (r.prog[r.n - 1] >= track.length) return 0;
     return track.ribbons.some((q) => { if (q !== r) for (let a = 0; a < 3 * q.n; a += 3) if (Math.abs(q.P[a] - x) < 2 && Math.abs(q.P[a + 1] - y) < 2 && Math.abs(q.P[a + 2] - h) < 2) return true; return false; }) ? 0 : 1;
   });
-  return { dP, lip, spot, finish: Float64Array.from(finish), finishSeg: Int32Array.from(finishSeg), obs, obsCells, pads, traps, ground: groundHeight(track, track.theme) };
+  const coil = track.ribbons.map((r) => {
+    const C = new Float32Array(r.n), bend = (e: number) => { const a = 3 * e; return ((r.T[a + 3] - r.T[a]) * r.N[a] + (r.T[a + 4] - r.T[a + 1]) * r.N[a + 1] + (r.T[a + 5] - r.T[a + 2]) * r.N[a + 2]) / (r.S[e + 1] - r.S[e]); };
+    for (let e = 0; e < r.n - 1;) {
+      const way = Math.sign(bend(e)); let z = e, turn = 0; while (z < r.n - 1 && bend(z) * way > TUNE.coilBend) { turn += bend(z) * way * (r.S[z + 1] - r.S[z]); z++; }
+      const m = Math.max(0, Math.min(1, (turn - TUNE.coilFrom) / (TUNE.coilFull - TUNE.coilFrom))); if (m > 0) for (let q = e; q < z; q++) C[q] = bend(q) * m; e = Math.max(z, e + 1);
+    }
+    return C;
+  });
+  return { dP, coil, lip, spot, finish: Float64Array.from(finish), finishSeg: Int32Array.from(finishSeg), obs, obsCells, pads, traps, ground: groundHeight(track, track.theme) };
 }

@@ -321,6 +321,15 @@ test('round a loop, steering, a dash and a hop all take a marble off the side it
   const w = new World(t, 1); put(w, 0, over(t, 0, 15), along(t, 0, 15, 30)); let hop = 0; for (let k = 0; k < 330; k++) { w.inputs[0] = r.U[3 * w.index.segI[w.s[F.SEG]] + 1] < -0.5 ? IN_HOP : 0; w.step(); hop = Math.max(hop, w.s[F.AIR]); } assert.ok(hop > 0.05, 'off the ceiling'); assert.equal(w.s[F.LOST], 0); assert.ok(w.s[F.PROG] > 60);
 });
 
+test('in a long spiral every size can steer off the outer wall', () => {
+  const at = (deg: number, z: 'small' | 'medium' | 'large', bits: number) => { // how far from the outer wall it is a second after it starts steering
+    const t = make({ R: 14, left: 5.5, right: 5.5, railL: 1.4, railR: 1.4, slope: 7 }, (q) => q.straight(20).turn(deg, 18, { bank: 15 }).straight(60)), r = t.ribbons[0], w = new World(t, 1); w.setSize(0, z); put(w, 0, over(t, 0, 15), along(t, 0, 15, 27));
+    for (let k = 0; k < 420; k++) { w.inputs[0] = k >= 300 ? bits : 0; w.step(); } const e = w.index.segI[w.s[F.SEG]]; assert.equal(w.s[F.LOST], 0);
+    return Math.abs([0, 1, 2].reduce((a, c) => a + (w.s[c] - r.P[3 * e + c]) * r.N[3 * e + c], 0) + 5.5);
+  };
+  for (const z of ['small', 'medium', 'large'] as const) { const none = at(720, z, 0), steer = at(720, z, IN_RIGHT); assert.ok(none < 1.8 && steer > none + 1.5, `${z}: ${steer} against ${none}`); assert.ok(at(720, z, IN_LEFT) < none + 0.3, 'outwards gains nothing'); }
+});
+
 test('a hop right on landing keeps the speed, one at the lip of a ramp goes further, and hopping along gains nothing', () => {
   const t = make({ ...BOARD, slope: 8 }, (q) => q.straight(300)), drop = (at: number) => { // falls 5 m on to the board; presses this many ticks from touching down
     let down = 0; const run = (press: number) => { const w = new World(t, 1); put(w, 0, over(t, 0, 15, 0, 5), along(t, 0, 15, 16)); for (let k = 0; k < 160; k++) { if (!down && k > 5 && w.s[F.AIR] === 0) down = k; w.inputs[0] = k >= press && k < press + 4 ? IN_HOP : 0; w.step(); } return { v: Math.hypot(w.s[3], w.s[4], w.s[5]), good: w.events.some((e) => e.type === 'hop' && e.j === -2) }; };
