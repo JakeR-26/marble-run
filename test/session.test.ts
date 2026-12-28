@@ -331,3 +331,14 @@ test('the longest shortcut by a person is the one to show again, bots and short 
   for (const p of g.all) assert.deepEqual((p.s.state as any).cut, { slot: a.s.mySlot, name: 'Ann', metres: 240 });
   g.host.toLobby(); g.host.start(); g.phase('race'); cut(0, 30); g.phase('results'); assert.equal((g.host.state as any).cut, null);
 });
+
+test('the match starts by itself once the host and everybody else are ready', () => {
+  const g = new Party(81), S = () => g.host.state; g.host.setBots(6); g.host.setReady(true); g.run(3000); assert.equal(S().phase, 'lobby', 'nobody else is here yet');
+  const a = g.join(40), b = g.join(60); g.run(900); a.s.setReady(true); g.run(3000); assert.equal(S().phase, 'lobby', 'one is still missing');
+  b.s.setReady(true); g.run(700); b.s.setReady(false); g.run(3000); assert.equal(S().phase, 'lobby', 'took it back in time');
+  g.host.setReady(false); b.s.setReady(true); g.run(3000); assert.equal(S().phase, 'lobby', 'the host counts too');
+  g.host.setReady(true); g.run(P.READY_TIME + 500); assert.equal(S().phase, 'countdown'); assert.ok(S().players.every((p) => p.bot || !p.ready));
+  g.phase('results'); g.host.toLobby(); g.run(3000); assert.equal(S().phase, 'lobby', 'everybody has to say so again');
+  g.host.setVoting(true); g.run(300); for (const p of g.all) p.s.setReady(true); g.run(P.READY_TIME + 900); assert.ok(S().drawn >= 0, 'votes are drawn first'); g.host.setVoting(false); g.run(4000); assert.equal(S().phase, 'lobby', 'called off, and it stays off');
+  a.s.leave(); b.s.leave(); g.host.setReady(true); g.run(4000); assert.equal(S().phase, 'lobby');
+});

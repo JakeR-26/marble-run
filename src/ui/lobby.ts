@@ -49,7 +49,7 @@ export function lobby(ctx: Ctx) {
   const start = button('Start the race', 'green big', () => S()?.start(), { 'data-snd': 'start' }), ready = button('I\u2019m ready', 'green big', () => { const s = S(), me = s?.state.players.find((p) => p.slot === s.mySlot); if (s) s.setReady(!me?.ready); }), note = h('p.note');
   const left = h('div.left', null, h('header', null, codeWrap, soloHead), h('ul.tray', null, ...seats.map((s) => s.el)),
       h('nav', null, button('Leave', 'white', () => ctx.leave(), { 'data-snd': 'back' }), button('Customise', 'blue', () => ctx.customise()), button('Settings', 'white', () => ctx.pause()), bots.root, count), h('div.feel', null, steer.row, hop.row, dash.row));
-  const root = h('section.screen.lobby', { attr: { 'aria-label': 'Lobby' } }, left, B.root, h('div.panel', null, L.root, h('div.foot', null, note, start, ready)));
+  const root = h('section.screen.lobby', { attr: { 'aria-label': 'Lobby' } }, left, B.root, h('div.panel', null, L.root, h('div.foot', null, note, ready, start)));
 
   function sync() {
     const s = S(); if (!s) return; const st = s.state, solo = ctx.solo, hst = s.isHost;
@@ -57,22 +57,23 @@ export function lobby(ctx: Ctx) {
     const people = st.players.filter((p) => p.connected && !p.bot); let spare = Math.max(0, st.bots - st.players.length);
     seats.forEach((q, i) => {
       const p = st.players.find((e) => e.slot === i), bot = p ? p.bot : spare > 0; if (!p && bot) spare--;
-      q.el.className = 'seat' + (p ? (p.connected ? '' : ' gone') : bot ? ' bot' : ' empty') + (p?.slot === s.mySlot ? ' mine' : '') + (p && !p.bot && (p.ready || p.host) ? ' ready' : '');
+      q.el.className = 'seat' + (p ? (p.connected ? '' : ' gone') : bot ? ' bot' : ' empty') + (p?.slot === s.mySlot ? ' mine' : '') + (p && !p.bot && (p.ready || solo) ? ' ready' : '');
       q.cv.hidden = !p; if (p) thumb(q.cv, p.look);
       text(q.name, p ? cleanName(p.name) || 'Mystery marble' : bot ? 'Bot' : 'Empty');
-      text(q.sub, !p || p.bot || solo ? '' : !p.connected ? 'Lost signal' : p.host ? 'Host' : (p.ready ? 'Ready, ' : '') + (p.ping >= 0 ? Math.round(p.ping) + ' ms' : 'here'));
+      text(q.sub, !p || p.bot || solo ? '' : !p.connected ? 'Lost signal' : p.host ? (p.ready ? 'Host, ready' : 'Host') : (p.ready ? 'Ready, ' : '') + (p.ping >= 0 ? Math.round(p.ping) + ' ms' : 'here'));
       const can = hst && !!p && !p.bot && i !== s.mySlot; q.kick.hidden = !can; if (can) { const arm = kickArm === i; q.kick.classList.toggle('arm', arm); text(q.kick.firstChild!, arm ? 'Kick?' : '\u00d7'); q.kick.setAttribute('aria-label', arm ? 'Really kick ' + p.name : 'Kick ' + p.name); }
     });
     text(count, solo ? '' : people.length + ' of ' + MAX_PLAYERS + ' here');
     if (!hst && aim >= 0) return browse(-1); if (aim > st.playlist.length) aim = st.playlist.length; L.sync(); B.sync();
-    bots.set(st.bots, hst); root.classList.toggle('poll', st.voting); if (st.voting && aim >= 0) return browse(-1); steer.set(st.steer, hst); hop.set(st.hop, hst); dash.set(st.dash, hst); text(start.firstChild!, st.rounds > 1 ? 'Start the match' : 'Start the race'); start.hidden = !hst; start.disabled = st.drawn >= 0; ready.hidden = hst;
-    const me = st.players.find((p) => p.slot === s.mySlot), guests = people.filter((p) => !p.host), set = guests.filter((p) => p.ready).length;
-    text(ready.firstChild!, me?.ready ? 'Hang on, not ready' : 'I\u2019m ready'); ready.classList.toggle('green', !me?.ready); ready.classList.toggle('blue', !!me?.ready);
-    text(note, hst ? (solo ? '' : !guests.length ? 'Nobody else yet. You can still race.' : set === guests.length ? 'Everyone\u2019s ready' : set + ' of ' + guests.length + ' ready') : me?.ready ? 'Waiting for the host to start' : st.voting ? 'Vote for a track, then say you\u2019re ready' : 'The host picks the tracks'); note.hidden = !note.textContent;
+    bots.set(st.bots, hst); root.classList.toggle('poll', st.voting); if (st.voting && aim >= 0) return browse(-1); steer.set(st.steer, hst); hop.set(st.hop, hst); dash.set(st.dash, hst); 
+    const me = st.players.find((p) => p.slot === s.mySlot), set = people.filter((p) => p.ready).length, all = set === people.length, alone = people.length < 2, off = st.drawn >= 0;
+    text(start.firstChild!, !alone ? 'Start now' : st.rounds > 1 ? 'Start the match' : 'Start the race'); start.hidden = !hst; start.disabled = off; start.classList.toggle('green', alone); start.classList.toggle('white', !alone); ready.hidden = hst && alone; ready.disabled = off;
+    text(ready.firstChild!, me?.ready ? 'Undo ready' : 'I\u2019m ready'); ready.classList.toggle('green', !me?.ready); ready.classList.toggle('blue', !!me?.ready);
+    text(note, solo || off ? '' : alone ? (hst ? 'Nobody else yet. You can still race.' : '') : all ? 'Everyone\u2019s ready' : hst || me?.ready ? set + ' of ' + people.length + ' ready' : st.voting ? 'Vote for a track, then say you\u2019re ready' : 'The host picks the tracks'); note.hidden = !note.textContent;
   }
   return {
     root, sync,
-    show() { sync(); L.top(); if (S()?.isHost) start.focus({ preventScroll: true }); else ready.focus({ preventScroll: true }); },
+    show() { sync(); L.top(); (ready.hidden ? start : ready).focus({ preventScroll: true }); },
     hide() { browse(-1); clearTimeout(kickT); kickArm = -1; }, closeBrowser() { if (aim < 0) return false; browse(-1); return true; },
     say(slot: number, word: string) { const q = seats[slot]; if (!q) return; text(q.bubble, word); q.bubble.hidden = false; clearTimeout(q.t); q.t = window.setTimeout(() => { q.bubble.hidden = true; }, 2200); },
   };

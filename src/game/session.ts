@@ -201,7 +201,7 @@ class HostSession extends Base {
 
   constructor(net: Transport, o: SessionOptions) {
     super(net, o); this.mySlot = 0; this.tokens[0] = this.token;
-    this.state.players = [{ slot: 0, name: P.sanitizeName(o.name), look: sanitizeLook(o.look), bot: false, host: true, ready: true, points: 0, ping: 0, connected: true }];
+    this.state.players = [{ slot: 0, name: P.sanitizeName(o.name), look: sanitizeLook(o.look), bot: false, host: true, ready: false, points: 0, ping: 0, connected: true }];
     const mix = P.mixTracks(4, this.rand, CATALOG.filter((c) => trackIds().includes(c.id)), ['short', 'medium', 'medium', 'long']); if (mix.length) this.state = { ...this.state, playlist: mix, trackId: mix[0], rounds: mix.length };
     this.hand = this.state.playlist; if (o.vote) this.state = { ...this.state, ...this.poll() };
     this.fillBots();
@@ -314,6 +314,16 @@ class HostSession extends Base {
   }
   private cast(slot: number, track: string) { const votes = this.ticked(slot, track); if (votes) this.patch({ votes }); }
 
+  /** How long everybody in the lobby has been ready. */
+  private set = 0;
+  /** With company, the match starts by itself once the host and all the others are ready. The moment before gives a slip of the finger a chance. */
+  private gather(dt: number) {
+    const people = this.state.players.filter((p) => !p.bot);
+    if (this.state.phase !== 'lobby' || this.state.drawn >= 0 || people.length < 2 || !people.every((p) => p.ready)) { this.set = 0; return; }
+    if ((this.set += dt) < P.READY_TIME) return;
+    this.set = 0; this.setReady(false); this.start(); // so that calling the draw off does not start it all over again
+  }
+
   /** ---- races ---- */
   private startRace(round: number) {
     if (this.closed) return;
@@ -328,7 +338,7 @@ class HostSession extends Base {
     const w = this.build(race); if (!w) return;
     this.enter(race, w); this.snapTick = -SNAP_EVERY; this.firstFinish = this.allDone = -1; this.finished = 0; for (const p of this.peers.values()) p.resetInput();
     this.raced = [...this.raced, race.track].slice(-24);
-    this.best = null; this.patch({ cut: null, phase: 'countdown', round, playlist: this.state.voting ? [...this.state.playlist.slice(0, round - 1), race.track] : this.state.playlist, trackId: race.track, results: [], cuts: ko ? P.koCuts(this.field, left.length, this.state.rounds - round) : 0, players: this.state.players.map((p) => ({ ...p, points: final && !this.state.out[p.slot] ? 0 : p.points, ready: p.bot || p.host })) }, true);
+    this.best = null; this.patch({ cut: null, phase: 'countdown', round, playlist: this.state.voting ? [...this.state.playlist.slice(0, round - 1), race.track] : this.state.playlist, trackId: race.track, results: [], cuts: ko ? P.koCuts(this.field, left.length, this.state.rounds - round) : 0, players: this.state.players.map((p) => ({ ...p, points: final && !this.state.out[p.slot] ? 0 : p.points, ready: p.bot })) }, true);
   }
   private results(all: boolean): RaceResult[] {
     const w = this.world!, list = this.state.players.filter((p) => this.race!.mask & (1 << p.slot) && (all || this.finished & (1 << p.slot)));
@@ -388,7 +398,7 @@ class HostSession extends Base {
       if (p.silent > 15000) { this.refuse(p.id, P.R_LOST); this.drop(p.id); }
     }
     if (this.guests.size) for (const [id, left] of this.guests) if (left > dt) this.guests.set(id, left - dt); else this.hangUp(id);
-    this.prepare(now);
+    this.prepare(now); this.gather(dt);
     if (this.state.drawn >= 0 && (this.state.phase === 'lobby' || this.state.phase === 'results') && (this.drawLeft -= dt) <= 0) this.begin();
     const w = this.world, race = this.race;
     if (w && race) {

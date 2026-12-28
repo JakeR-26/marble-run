@@ -50,6 +50,8 @@ export function standing(s: Pick<RoomState, 'players' | 'results' | 'out'>): Pla
 export const BALLOT = 3;
 /** How long the draw is on show, ms. */
 export const DRAW_TIME = 3200;
+/** ms between the last player saying they are ready and the start. */
+export const READY_TIME = 1200;
 /** Votes for each track of the ballot. */
 export const countVotes = (s: Pick<RoomState, 'ballot' | 'votes'>): number[] => s.ballot.map((_, k) => s.votes.filter((v) => v === k).length);
 /** How likely each track of the ballot is to be drawn: its share of the votes, or the same for all when nobody has voted. */
