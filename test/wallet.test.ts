@@ -18,6 +18,10 @@ test('newcomers and Surprise me only get what they own', () => {
   for (let i = 0; i < 300; i++) { box.clear(); const l = loadProfile().look; assert.equal(l.size, 'medium'); for (const k of ['pattern', 'finish', 'trail', 'hat'] as const) assert.ok(!list[k].find((e) => e.id === l[k])!.cost, k + ' ' + l[k]); }
 });
 
+test('no item is listed twice, and the free ones come first', () => {
+  for (const l of [PATTERNS, FINISHES, TRAILS, HATS] as const) { assert.equal(new Set(l.map((e) => e.id)).size, l.length); assert.equal(new Set(l.map((e) => e.label)).size, l.length); for (let i = 1; i < l.length; i++) assert.ok((l[i - 1].cost ?? 0) <= (l[i].cost ?? 0), l[i].id); }
+});
+
 test('every item can be painted, modelled and sent; old looks still load', () => {
   for (const p of PATTERNS) for (const v of makeSkin({ ...randomLook(3), pattern: p.id }, 16).pixels) assert.ok(Number.isFinite(v));
   for (const f of FINISHES) makeSkin({ ...randomLook(3), finish: f.id }, 16);

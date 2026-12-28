@@ -1,8 +1,12 @@
-import type { FinishId, HatId, MarbleLook, PatternId, SizeId, Skin, TrailId } from '../types.ts';
+import type { ExtraPatternId, FinishId, HatId, MarbleLook, PatternId, SizeId, Skin, TrailId } from '../types.ts';
+import { BOLT, CELLS, CRACKS, DOTS, GRIN, PARTY, Pen, ROSES, SPRINKLES, STARS, at, cell, clamp, edge, fbm, heart, lattice, near, noise, poly, smooth, snap, starDist } from './paintkit.ts';
+import { MORE } from './patterns.ts';
 
 /** cost: race points to unlock it; without one it is free from the start. */
 export interface Item<T extends string> { id: T; label: string; cost?: number }
-export const PATTERNS: readonly (Item<PatternId> & { /** the colours it is made for; it still takes any others */ paint?: readonly [string, string, string] })[] = [
+/** Free ones first, then by price. */
+const byCost = <T extends Item<string>>(l: T[]): readonly T[] => l.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0));
+export const PATTERNS = byCost<Item<PatternId> & { /** the colours it is made for; it still takes any others */ paint?: readonly [string, string, string] }>([
   { id: 'solid', label: 'Solid' }, { id: 'swirl', label: 'Swirl' }, { id: 'catseye', label: "Cat's eye" }, { id: 'stripes', label: 'Stripes' },
   { id: 'dots', label: 'Dots' }, { id: 'galaxy', label: 'Galaxy' }, { id: 'checker', label: 'Checker' }, { id: 'marbled', label: 'Marbled' },
   { id: 'beachball', label: 'Beach ball' }, { id: 'smiley', label: 'Smiley' }, { id: 'star', label: 'Star' }, { id: 'eightball', label: '8-ball' },
@@ -12,18 +16,42 @@ export const PATTERNS: readonly (Item<PatternId> & { /** the colours it is made 
   { id: 'watermelon', label: 'Watermelon', cost: 50, paint: ['#4fae4a', '#1d6b34', '#f04a55'] }, { id: 'donut', label: 'Doughnut', cost: 50, paint: ['#d9964f', '#ff7fb6', '#ffffff'] }, { id: 'cat', label: 'Cat', cost: 80, paint: ['#f39a3c', '#b85a18', '#9be04a'] }, { id: 'pumpkin', label: 'Pumpkin', cost: 80, paint: ['#f07818', '#ffd84a', '#5a2408'] },
   { id: 'skull', label: 'Skull', cost: 80, paint: ['#2a1f3d', '#f6f0df', '#1a1326'] }, { id: 'eyeball', label: 'Eyeball', cost: 80, paint: ['#fbf6f0', '#2f9be0', '#e0484a'] }, { id: 'jupiter', label: 'Gas giant', cost: 120, paint: ['#e3b98a', '#b5683c', '#fbeed8'] }, { id: 'planet', label: 'Planet', cost: 120, paint: ['#1a63c4', '#3f9d4a', '#ffffff'] },
   { id: 'lava', label: 'Lava', cost: 150, paint: ['#2a1a1c', '#ff5a14', '#ffe25a'] }, { id: 'disco', label: 'Mirror ball', cost: 150, paint: ['#cfd8ea', '#ff7fc8', '#6fd6ff'] },
-];
-export const FINISHES: readonly Item<FinishId>[] = [
+  { id: 'spiral', label: 'Spiral' }, { id: 'halves', label: 'Half and half' }, { id: 'tartan', label: 'Tartan' },
+  { id: 'terrazzo', label: 'Terrazzo' }, { id: 'waves', label: 'Waves' }, { id: 'argyle', label: 'Argyle', cost: 15 },
+  { id: 'clover', label: 'Lucky clover', cost: 15, paint: ['#eef6dc', '#35a04c', '#1b6a33'] }, { id: 'crescent', label: 'Night sky', cost: 15, paint: ['#22306e', '#ffe08a', '#ffffff'] }, { id: 'paws', label: 'Paw prints', cost: 15 },
+  { id: 'notes', label: 'Music notes', cost: 15 }, { id: 'bricks', label: 'Bricks', cost: 15, paint: ['#b8482f', '#e6d9c4', '#8d3424'] }, { id: 'ladybird', label: 'Ladybird', cost: 30, paint: ['#e3262b', '#1b1a20', '#ffffff'] },
+  { id: 'bee', label: 'Bumblebee', cost: 30, paint: ['#ffc928', '#2a2023', '#e4f4ff'] }, { id: 'baseball', label: 'Baseball', cost: 30, paint: ['#fbf7ee', '#d3242c', '#d9cdb8'] }, { id: 'bowling', label: 'Bowling ball', cost: 30, paint: ['#2a2f8f', '#7f3fd0', '#6fd6ff'] },
+  { id: 'volleyball', label: 'Volleyball', cost: 30, paint: ['#ffd23f', '#ffffff', '#2a6fd6'] }, { id: 'cookie', label: 'Choc chip cookie', cost: 30, paint: ['#d99a56', '#4a2513', '#f0c184'] }, { id: 'strawberry', label: 'Strawberry', cost: 30, paint: ['#e62a3c', '#3fa344', '#ffdf7a'] },
+  { id: 'citrus', label: 'Orange slice', cost: 30, paint: ['#ff8c1a', '#ffa62b', '#fff0cf'] }, { id: 'tiger', label: 'Tiger', cost: 50, paint: ['#f58a1f', '#1f1714', '#fff1dc'] }, { id: 'giraffe', label: 'Giraffe', cost: 50, paint: ['#fbe3ae', '#b8682a', '#8a4517'] },
+  { id: 'cow', label: 'Cow', cost: 50, paint: ['#ffffff', '#23212a', '#ffb0b8'] }, { id: 'scales', label: 'Fish scales', cost: 50, paint: ['#5fe0cf', '#1f6fc4', '#d9fff4'] }, { id: 'peacock', label: 'Peacock', cost: 50, paint: ['#1f9a6a', '#1fa6d8', '#e8b83a'] },
+  { id: 'kiwi', label: 'Kiwi', cost: 50, paint: ['#8a6238', '#8fcf3a', '#f6f5cf'] }, { id: 'sushi', label: 'Sushi roll', cost: 50, paint: ['#1d3327', '#ff8258', '#8ccf5a'] }, { id: 'pizza', label: 'Pizza', cost: 50, paint: ['#ffd566', '#d23a2a', '#3c8f3c'] },
+  { id: 'panda', label: 'Panda', cost: 80, paint: ['#ffffff', '#24222b', '#ff9eb0'] }, { id: 'fox', label: 'Fox', cost: 80, paint: ['#f0722a', '#3a2320', '#fff4e6'] }, { id: 'frog', label: 'Frog', cost: 80, paint: ['#5fc244', '#e4f5b8', '#ff9a9a'] },
+  { id: 'pig', label: 'Pig', cost: 80, paint: ['#ffb3c4', '#ff8aa6', '#a83e5c'] }, { id: 'robot', label: 'Robot', cost: 80, paint: ['#b9c4d4', '#232a3c', '#3fe6ff'] }, { id: 'alien', label: 'Alien', cost: 80, paint: ['#8fe05a', '#14141f', '#6a5fc8'] },
+  { id: 'ninja', label: 'Ninja', cost: 80, paint: ['#2b2d3c', '#d8292f', '#f2c49a'] }, { id: 'craters', label: 'Moon', cost: 120, paint: ['#c9c8cf', '#85858f', '#f6f4ee'] }, { id: 'circuit', label: 'Circuit board', cost: 120, paint: ['#0f6b42', '#e2c14a', '#ffe9a0'] },
+  { id: 'stained', label: 'Stained glass', cost: 120, paint: ['#d8342f', '#2a6fd6', '#ffc52e'] }, { id: 'aurora', label: 'Northern lights', cost: 120, paint: ['#101a3f', '#48f0a0', '#a45cf0'] }, { id: 'coderain', label: 'Code rain', cost: 150, paint: ['#04120a', '#25d366', '#d8ffe4'] },
+  { id: 'supernova', label: 'Supernova', cost: 150, paint: ['#190f3a', '#ff4f8f', '#ffd98a'] },
+]);
+export const FINISHES = byCost<Item<FinishId>>([
   { id: 'glossy', label: 'Glossy' }, { id: 'matte', label: 'Matte' }, { id: 'metal', label: 'Metal' }, { id: 'glass', label: 'Glass' },
   { id: 'frosted', label: 'Frosted', cost: 30 }, { id: 'glitter', label: 'Glitter', cost: 50 }, { id: 'pearl', label: 'Pearl', cost: 50 }, { id: 'crackle', label: 'Crackle', cost: 80 },
   { id: 'chrome', label: 'Chrome', cost: 120 }, { id: 'holo', label: 'Holographic', cost: 150 }, { id: 'gold', label: 'Solid gold', cost: 200 },
-];
-export const TRAILS: readonly Item<TrailId>[] = [
+  { id: 'satin', label: 'Satin' }, { id: 'stone', label: 'Stone', cost: 30 }, { id: 'sepia', label: 'Old photo', cost: 30 },
+  { id: 'wood', label: 'Wood', cost: 50 }, { id: 'brushed', label: 'Brushed steel', cost: 50 }, { id: 'negative', label: 'Negative', cost: 50 },
+  { id: 'neon', label: 'Neon', cost: 80 }, { id: 'ice', label: 'Ice', cost: 80 }, { id: 'pixel', label: 'Pixels', cost: 80 },
+  { id: 'copper', label: 'Copper', cost: 120 }, { id: 'oil', label: 'Oil slick', cost: 120 }, { id: 'diamond', label: 'Diamond', cost: 200 },
+]);
+export const TRAILS = byCost<Item<TrailId>>([
   { id: 'none', label: 'None' }, { id: 'ribbon', label: 'Ribbon' }, { id: 'sparkle', label: 'Sparkle' }, { id: 'smoke', label: 'Smoke' }, { id: 'rainbow', label: 'Rainbow' },
   { id: 'bubbles', label: 'Bubbles', cost: 15 }, { id: 'twin', label: 'Twin lines', cost: 30 }, { id: 'confetti', label: 'Confetti', cost: 30 }, { id: 'snow', label: 'Snow', cost: 50 }, { id: 'slime', label: 'Slime', cost: 50 },
   { id: 'comet', label: 'Comet', cost: 80 }, { id: 'helix', label: 'Corkscrew', cost: 80 }, { id: 'fire', label: 'Fire', cost: 120 }, { id: 'coins', label: 'Loose change', cost: 120 }, { id: 'stardust', label: 'Stardust', cost: 150 },
-];
-export const HATS: readonly Item<HatId>[] = [
+  { id: 'dotted', label: 'Dotted line' }, { id: 'racing', label: 'Racing stripes' }, { id: 'leaves', label: 'Autumn leaves', cost: 15 },
+  { id: 'petals', label: 'Blossom', cost: 15 }, { id: 'zigzag', label: 'Zigzag', cost: 30 }, { id: 'ink', label: 'Ink', cost: 30 },
+  { id: 'embers', label: 'Embers', cost: 50 }, { id: 'fireflies', label: 'Fireflies', cost: 50 }, { id: 'popcorn', label: 'Popcorn', cost: 50 },
+  { id: 'toxic', label: 'Toxic fumes', cost: 50 }, { id: 'echo', label: 'Afterimage', cost: 80 }, { id: 'sparks', label: 'Sparks', cost: 80 },
+  { id: 'rings', label: 'Smoke rings', cost: 120 }, { id: 'aurora', label: 'Aurora', cost: 120 }, { id: 'dna', label: 'Double helix', cost: 150 },
+  { id: 'fireworks', label: 'Fireworks', cost: 200 },
+]);
+export const HATS = byCost<Item<HatId>>([
   { id: 'none', label: 'None' }, { id: 'party', label: 'Party hat' }, { id: 'crown', label: 'Crown' }, { id: 'propeller', label: 'Propeller cap' }, { id: 'cone', label: 'Traffic cone' },
   { id: 'halo', label: 'Halo' }, { id: 'horns', label: 'Horns' }, { id: 'tophat', label: 'Top hat' }, { id: 'duck', label: 'Rubber duck' },
   { id: 'bow', label: 'Bow', cost: 15 }, { id: 'beanie', label: 'Beanie', cost: 15 }, { id: 'egg', label: 'Fried egg', cost: 15 }, { id: 'flower', label: 'Daisy', cost: 15 },
@@ -32,7 +60,18 @@ export const HATS: readonly Item<HatId>[] = [
   { id: 'santa', label: 'Santa hat', cost: 50 }, { id: 'sombrero', label: 'Sombrero', cost: 50 }, { id: 'fin', label: 'Shark fin', cost: 80 }, { id: 'cactus', label: 'Cactus', cost: 80 },
   { id: 'mohawk', label: 'Mohawk', cost: 80 }, { id: 'pirate', label: 'Pirate hat', cost: 80 }, { id: 'viking', label: 'Viking helmet', cost: 80 }, { id: 'cake', label: 'Birthday cake', cost: 120 },
   { id: 'antlers', label: 'Antlers', cost: 120 }, { id: 'unicorn', label: 'Unicorn', cost: 120 }, { id: 'wizard', label: 'Wizard hat', cost: 150 }, { id: 'ufo', label: 'Flying saucer', cost: 200 },
-];
+  { id: 'cap', label: 'Baseball cap' }, { id: 'sweatband', label: 'Sweatband' }, { id: 'bucket', label: 'Bucket hat' },
+  { id: 'fez', label: 'Fez', cost: 15 }, { id: 'sprout', label: 'Sprout', cost: 15 }, { id: 'cherry', label: 'Cherries', cost: 15 },
+  { id: 'paperhat', label: 'Paper hat', cost: 15 }, { id: 'beret', label: 'Beret', cost: 15 }, { id: 'hardhat', label: 'Hard hat', cost: 30 },
+  { id: 'bowler', label: 'Bowler hat', cost: 30 }, { id: 'bulb', label: 'Bright idea', cost: 30 }, { id: 'goggles', label: 'Ski goggles', cost: 30 },
+  { id: 'bearears', label: 'Bear ears', cost: 30 }, { id: 'boater', label: 'Straw boater', cost: 30 }, { id: 'icecream', label: 'Dropped ice cream', cost: 50 },
+  { id: 'burger', label: 'Burger', cost: 50 }, { id: 'pineapple', label: 'Pineapple', cost: 50 }, { id: 'cheese', label: 'Cheese', cost: 50 },
+  { id: 'froggy', label: 'Frog', cost: 50 }, { id: 'crab', label: 'Crab', cost: 50 }, { id: 'knight', label: "Knight's helmet", cost: 80 },
+  { id: 'samurai', label: 'Samurai helmet', cost: 80 }, { id: 'jesterhat', label: 'Jester hat', cost: 80 }, { id: 'octopus', label: 'Octopus', cost: 80 },
+  { id: 'snail', label: 'Snail', cost: 80 }, { id: 'penguin', label: 'Penguin', cost: 80 }, { id: 'rocket', label: 'Rocket', cost: 120 },
+  { id: 'snowman', label: 'Snowman', cost: 120 }, { id: 'campfire', label: 'Campfire', cost: 120 }, { id: 'castle', label: 'Sandcastle', cost: 120 },
+  { id: 'rainbow', label: 'Rainbow', cost: 150 }, { id: 'dragon', label: 'Baby dragon', cost: 200 },
+]);
 
 export const SIZES: readonly Item<SizeId>[] = [{ id: 'small', label: 'Small' }, { id: 'medium', label: 'Medium' }, { id: 'large', label: 'Large' }];
 
@@ -80,6 +119,8 @@ const FINISH: Record<FinishId, { gloss: number; metal: number; glass: number }> 
   glossy: { gloss: 0.8, metal: 0, glass: 0 }, matte: { gloss: 0.12, metal: 0, glass: 0 }, metal: { gloss: 0.9, metal: 1, glass: 0 }, glass: { gloss: 1, metal: 0, glass: 0.85 },
   frosted: { gloss: 0.2, metal: 0, glass: 0.6 }, glitter: { gloss: 0.9, metal: 0, glass: 0 }, pearl: { gloss: 0.95, metal: 0, glass: 0 }, crackle: { gloss: 1, metal: 0, glass: 0.6 },
   chrome: { gloss: 1, metal: 1, glass: 0 }, holo: { gloss: 1, metal: 0.55, glass: 0 }, gold: { gloss: 1, metal: 0.9, glass: 0 },
+  satin: { gloss: 0.4, metal: 0, glass: 0 }, stone: { gloss: 0.1, metal: 0, glass: 0 }, sepia: { gloss: 0.3, metal: 0, glass: 0 }, wood: { gloss: 0.45, metal: 0, glass: 0 }, brushed: { gloss: 0.55, metal: 0.85, glass: 0 }, negative: { gloss: 0.8, metal: 0, glass: 0 },
+  neon: { gloss: 0.3, metal: 0, glass: 0 }, ice: { gloss: 1, metal: 0, glass: 0.8 }, pixel: { gloss: 0.3, metal: 0, glass: 0 }, copper: { gloss: 0.9, metal: 0.9, glass: 0 }, oil: { gloss: 1, metal: 0.4, glass: 0 }, diamond: { gloss: 1, metal: 0, glass: 0.9 },
 };
 
 /** ---- painting ---- */
@@ -95,60 +136,6 @@ function directions(size: number) {
   }
   dirCache.set(size, d); return d;
 }
-const clamp = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-
-const LAT = new Float32Array(4096); { let s = 12345; for (let i = 0; i < 4096; i++) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; LAT[i] = ((s >>> 8) & 0xffff) / 65535; } }
-const lattice = (x: number, y: number, z: number) => LAT[(Math.imul(x, 73) + Math.imul(y, 1409) + Math.imul(z, 2711)) & 4095];
-/** Trilinear value noise, 0..1. */
-function noise(x: number, y: number, z: number) {
-  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z); let u = x - X, v = y - Y, w = z - Z; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
-  const a = lattice(X, Y, Z), b = lattice(X + 1, Y, Z), c = lattice(X, Y + 1, Z), d = lattice(X + 1, Y + 1, Z), e = lattice(X, Y, Z + 1), f = lattice(X + 1, Y, Z + 1), g = lattice(X, Y + 1, Z + 1), h = lattice(X + 1, Y + 1, Z + 1);
-  const p = a + (b - a) * u, q = c + (d - c) * u, r = e + (f - e) * u, s = g + (h - g) * u, l = p + (q - p) * v, m = r + (s - r) * v; return l + (m - l) * w;
-}
-const fbm = (x: number, y: number, z: number) => noise(x, y, z) * 0.57 + noise(x * 2.1 + 7, y * 2.1 + 3, z * 2.1 + 5) * 0.29 + noise(x * 4.3 + 1, y * 4.3 + 9, z * 4.3 + 2) * 0.14;
-
-/** 32 roughly even directions: 12 icosahedron corners, then its 20 face centres. */
-const DOTS: number[][] = [];
-{
-  const g = (1 + Math.sqrt(5)) / 2, h = 1 / g, put = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z); DOTS.push([x / l, y / l, z / l]); }, S = [-1, 1];
-  for (const p of S) for (const q of S) { put(0, p, q * g); put(p, q * g, 0); put(q * g, 0, p); }
-  for (const p of S) for (const q of S) { for (const r of S) put(p, q, r); put(0, p * h, q * g); put(p * h, q * g, 0); put(q * g, 0, p * h); }
-}
-const STARS: number[][] = [];
-{ let s = 77; const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; for (let i = 0; i < 34; i++) { const y = r() * 2 - 1, a = r() * 6.283, c = Math.sqrt(1 - y * y); STARS.push([Math.cos(a) * c, y, Math.sin(a) * c, 0.022 + 0.05 * r() * r()]); } }
-
-/** n even directions (a sunflower wrapped round the ball), x y z in a row. */
-const fib = (n: number) => { const o = new Float64Array(n * 3); for (let i = 0; i < n; i++) { const y = 1 - (2 * i + 1) / n, r = Math.sqrt(1 - y * y), a = i * 2.399963; o.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3); } return o; };
-/** 92 points spread so evenly that their cells are hexagons (and 12 pentagons): the 32 above and two on every edge of the icosahedron. */
-const CELLS = (() => { const o = DOTS.flat(); for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const p = DOTS[i], q = DOTS[j]; if (i !== j && p[0] * q[0] + p[1] * q[1] + p[2] * q[2] > 0.4) { const m = p.map((v, k) => v * 2 + q[k]), l = Math.hypot(m[0], m[1], m[2]); for (const v of m) o.push(v / l); } } return Float64Array.from(o); })();
-const ROSES = fib(46), CRACKS = fib(26), SPRINKLES = fib(120);
-let near = 0, edge = 0;
-/** Which point is nearest (near) and how far it is to the border with the next one (edge). */
-function cell(P: Float64Array, x: number, y: number, z: number) {
-  let a = -2, b = -2, i = 0, j = 0; for (let k = 0; k < P.length; k += 3) { const c = P[k] * x + P[k + 1] * y + P[k + 2] * z; if (c > a) { b = a; j = i; a = c; i = k; } else if (c > b) { b = c; j = k; } }
-  near = i; edge = (a - b) / Math.max(1e-6, Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1], P[i + 2] - P[j + 2]));
-}
-const sq = (x: number) => x * x;
-/** Signed distance to a heart with its point at 0,0 and about 1.1 tall. */
-const heart = (x: number, y: number) => { x = Math.abs(x); return x + y > 1 ? Math.hypot(x - 0.25, y - 0.75) - 0.3536 : Math.sqrt(Math.min(sq(x) + sq(y - 1), sq(x - 0.5 * Math.max(x + y, 0)) + sq(y - 0.5 * Math.max(x + y, 0)))) * Math.sign(x - y); };
-/** Signed distance to a polygon given as x, y, x, y, ... */
-function poly(P: readonly number[], x: number, y: number) {
-  let d = 1e9, s = 1; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
-    const ex = P[j] - P[i], ey = P[j + 1] - P[i + 1], wx = x - P[i], wy = y - P[i + 1], t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey)); d = Math.min(d, sq(wx - ex * t) + sq(wy - ey * t));
-    const a = y >= P[i + 1], b = y < P[j + 1], c = ex * wy > ey * wx; if ((a && b && c) || (!a && !b && !c)) s = -s;
-  } return s * Math.sqrt(d);
-}
-const BOLT = [0.12, 0.72, -0.42, -0.08, -0.06, -0.08, -0.2, -0.74, 0.42, 0.12, 0.06, 0.12, 0.34, 0.72], GRIN = [-0.6, -0.08, -0.36, -0.2, -0.24, -0.12, -0.1, -0.24, 0.1, -0.24, 0.24, -0.12, 0.36, -0.2, 0.6, -0.08, 0.42, -0.42, 0.26, -0.52, 0.16, -0.4, 0, -0.56, -0.16, -0.4, -0.26, -0.52, -0.42, -0.42];
-const PARTY = [[232, 53, 44], [255, 203, 46], [53, 180, 92], [31, 122, 224], [255, 255, 255]];
-
-/** Signed distance to a 5-point star of outer radius R (negative inside). */
-function starDist(x: number, y: number, R: number) {
-  const an = Math.PI / 5, inner = 0.5 * R, r = Math.hypot(x, y); let t = Math.atan2(x, y); t = Math.abs(((t % (2 * an)) + 3 * an) % (2 * an) - an); // 0 at a point
-  const px = r * Math.cos(t), py = r * Math.sin(t), bx = inner * Math.cos(an) - R, by = inner * Math.sin(an), l = Math.hypot(bx, by);
-  return (by * (px - R) - bx * py) / -l * -1;
-}
-
 /**
  * Paints the marble. Each texel is a function of its direction on the sphere, so there are no seams and shapes keep their form near the poles.
  * Faces and numbers are on both +z and -z, so one of them is usually in view. Rows go from +y (first) to -y.
@@ -163,8 +150,10 @@ export function makeSkin(look: MarbleLook, size = 96): Skin {
   /** coverage of a shape from its signed distance in radians */
   const cov = (d: number) => clamp(0.5 - d / (2 * aa));
   const deep = [A[0] * 0.35, A[1] * 0.35, A[2] * 0.42];
+  const pen = new Pen(A, B, C, aa), more = MORE[pat as ExtraPatternId];
   for (let k = 0, o = 0; k < n; k++, o += 4) {
-    const x = D[3 * k], y = D[3 * k + 1], z = D[3 * k + 2];
+    let x = D[3 * k], y = D[3 * k + 1], z = D[3 * k + 2];
+    if (L.finish === 'pixel') { snap(x, y, z, 11); [x, y, z] = at; }
     switch (pat) {
       case 'solid': set(A); light((fbm(x * 1.6 + 4, y * 1.6 + 4, z * 1.6 + 4) - 0.5) * 0.55); break; // pearly, so that you can see it roll
       case 'swirl': {
@@ -298,6 +287,7 @@ export function makeSkin(look: MarbleLook, size = 96): Skin {
         const la = Math.asin(y), rows = 13, j = Math.min(rows - 1, Math.floor((la / Math.PI + 0.5) * rows)), mid = ((j + 0.5) / rows - 0.5) * Math.PI, m = Math.max(3, Math.round(26 * Math.cos(mid))), t = (Math.atan2(z, x) / (2 * Math.PI) + 0.5) * m, i = Math.floor(t) % m, q = lattice(i + 5, j + 3, 7);
         set(A); if (q > 0.82) mix(B, 0.75); else if (q < 0.2) mix(C, 0.75); light(lattice(i, j, 21) * 0.95 - 0.5); const e = Math.min(Math.abs(t - Math.round(t)) * ((2 * Math.PI) / m) * Math.cos(la), Math.abs((la / Math.PI + 0.5) * rows - Math.round((la / Math.PI + 0.5) * rows)) * (Math.PI / rows)); mix([44, 48, 66], cov(e - 0.013)); break;
       }
+      default: more(pen, x, y, z); r = pen.r; g = pen.g; b = pen.b;
     }
     switch (L.finish) {
       case 'frosted': light(0.22); break;
@@ -307,6 +297,18 @@ export function makeSkin(look: MarbleLook, size = 96): Skin {
       case 'chrome': { const m = (r + g + b) / 3; mix([m * 0.5 + 128, m * 0.5 + 133, m * 0.5 + 142], 0.6); break; }
       case 'holo': { const w = (x + 0.7 * y + 0.4 * z) * 7 + noise(x * 2 + 3, y * 2 + 3, z * 2 + 3) * 4; light(0.12); mix([140 + 115 * Math.cos(w), 140 + 115 * Math.cos(w + 2.09), 140 + 115 * Math.cos(w + 4.19)], 0.5); break; }
       case 'gold': { const m = (r * 0.35 + g * 0.5 + b * 0.15) / 255; set([110 + 145 * Math.min(1, m * 1.25), 58 + 160 * m, 8 + 100 * m * m]); break; }
+      case 'satin': light(0.16 * Math.sin((x * 0.6 + y * 1.2 + noise(x * 2 + 3, y * 2 + 3, z * 2 + 3)) * 5)); break;
+      case 'stone': { const m = r * 0.35 + g * 0.5 + b * 0.15; mix([m, m, m * 0.97], 0.35); light((fbm(x * 4 + 5, y * 4 + 5, z * 4 + 5) - 0.55) * 0.6); const q = lattice(Math.floor(x * 30 + 60), Math.floor(y * 30 + 60), Math.floor(z * 30 + 60)); light(q > 0.88 ? 0.3 : q < 0.14 ? -0.35 : 0); break; }
+      case 'sepia': { const m = r * 0.35 + g * 0.5 + b * 0.15; set([40 + m * 0.82, 22 + m * 0.76, 8 + m * 0.6]); light((lattice(Math.floor(x * 44 + 60), Math.floor(y * 44 + 60), Math.floor(z * 44 + 60)) - 0.5) * 0.14); mix([240, 226, 196], smooth(0.72, 0.8, noise(x * 5 + 9, y * 22 + 30, z * 5 + 9)) * 0.5); break; }
+      case 'wood': { const m = (r * 0.35 + g * 0.5 + b * 0.15) / 255; mix([84 + 150 * m, 44 + 122 * m, 20 + 78 * m], 0.72); const q = Math.hypot(x + 0.5, (z - 0.2) * 1.2) * 15 + noise(x * 2.2 + 4, y * 1.1 + 4, z * 2.2 + 4) * 7, f = q - Math.floor(q); light(-0.3 * f * f); light((noise(x * 26 + 40, y * 3 + 9, z * 26 + 40) - 0.5) * 0.2); break; }
+      case 'brushed': { const m = r * 0.35 + g * 0.5 + b * 0.15; mix([m * 0.5 + 100, m * 0.5 + 104, m * 0.5 + 112], 0.5); light((noise(x * 2 + 9, y * 46 + 60, z * 2 + 9) - 0.5) * 0.5); break; }
+      case 'negative': set([255 - r, 255 - g, 255 - b]); break;
+      case 'neon': { const m = r * 0.35 + g * 0.5 + b * 0.15, k3 = (v: number) => Math.max(0, Math.min(255, m + (v - m) * 1.9 + (m > 70 ? 34 : -12))); set([k3(r), k3(g), k3(b)]); break; }
+      case 'ice': { const k2 = fbm(x * 2.5 + 5, y * 2.5 + 5, z * 2.5 + 5); mix([196, 232, 255], 0.42 + 0.3 * k2); cell(CRACKS, x + (k2 - 0.5) * 0.9, y - (k2 - 0.5) * 0.7, z); mix([255, 255, 255], smooth(0.05, 0, edge) * 0.75); mix([110, 170, 225], smooth(0.62, 0.72, noise(x * 8 + 9, y * 8 + 9, z * 8 + 9)) * 0.3); break; }
+      case 'pixel': light(lattice(Math.round(x * 40 + 60), Math.round(y * 40 + 60), Math.round(z * 40 + 60)) * 0.16 - 0.08); break;
+      case 'copper': { const m = (r * 0.35 + g * 0.5 + b * 0.15) / 255; set([70 + 185 * Math.min(1, m * 1.2), 28 + 122 * m, 18 + 82 * m]); mix([84, 178, 150], smooth(0.6, 0.72, fbm(x * 2.6 + 7, y * 2.6 + 7, z * 2.6 + 7)) * 0.75); break; }
+      case 'oil': { const w = noise(x * 1.8 + 4, y * 1.8 + 4, z * 1.8 + 4) * 13 + noise(x * 4 + 4, y * 4 + 4, z * 4 + 4) * 3 + y * 2; light(-0.55); mix([110 + 110 * Math.cos(w), 90 + 90 * Math.cos(w + 2.3), 130 + 110 * Math.cos(w + 4.1)], 0.45); break; }
+      case 'diamond': { cell(CELLS, x, y, z); const q = lattice(near, 3, 5); mix([190, 226, 255], 0.5); if (q > 0.5) light(q * 1.3 - 0.6); else mix([70, 120, 200], 0.55 - q); mix([255, 255, 255], smooth(0.022, 0.004, edge) * 0.7); break; }
     }
     px[o] = r + 0.5; px[o + 1] = g + 0.5; px[o + 2] = b + 0.5; px[o + 3] = 255;
   }

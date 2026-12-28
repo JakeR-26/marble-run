@@ -31,6 +31,22 @@ const trailArt: Record<TrailId, string> = {
   fire: '<path d="M44 5Q28 4 22 9 15 5 6 7q7 4 6 8-6 0-10 4 8 0 11 3-1 4-5 6Q24 30 44 27z" fill="#ff5a14"/><path d="M44 9Q30 9 21 16q8 6 23 7z" fill="#ffc61a"/>' + dot(44, 16, 10, '#3a2020'),
   coins: [[7, 20, 4], [16, 9, 4.5], [25, 21, 4.5], [31, 6, 3.5]].map(([x, y, r]) => dot(x, y, r, '#d99a00') + dot(x, y, r * 0.62, '#ffd84a')).join('') + dot(44, 16, 10, '#16a37b'),
   stardust: [[12, 18, 9, '#8a4fc7'], [25, 13, 9, '#ef5da0'], [34, 19, 7, '#3f7be0']].map(([x, y, r, c]) => dot(+x, +y, +r, String(c), 0.4)).join('') + [[6, 13], [14, 22], [19, 8], [27, 19], [31, 10]].map(([x, y]) => dot(x, y, 1.6, '#5a2fa0')).join('') + dot(44, 16, 10, '#22427c'),
+  dotted: [[5, 3], [15, 4], [26, 5]].map(([x, r]) => dot(x, 16, r, '#e8352c')).join('') + dot(44, 16, 10, '#ffc61a'),
+  racing: '<path d="M2 7H44v4H2z" fill="#1467d8"/><path d="M2 14H44v4H2z" fill="#e8352c"/><path d="M2 21H44v4H2z" fill="#1467d8"/>' + dot(44, 16, 10, '#1467d8'),
+  leaves: [[7, 10, 20, '#e0521f'], [16, 22, -30, '#f59924'], [22, 7, 60, '#b8331a'], [30, 19, 10, '#fac740']].map(([x, y, a, c]) => `<path d="M-6 0Q0-6 6 0 0 6-6 0z" transform="translate(${x} ${y}) rotate(${a})" fill="${c}"/>`).join('') + dot(44, 16, 10, '#8a4a22'),
+  petals: [[6, 13, 0], [14, 23, 40], [18, 8, 80], [26, 18, 20], [31, 6, 60]].map(([x, y, a]) => `<ellipse cx="${x}" cy="${y}" rx="4.500" ry="2.800" transform="rotate(${a} ${x} ${y})" fill="#ff8fbb"/>`).join('') + dot(44, 16, 10, '#ffb8d2'),
+  zigzag: '<path d="M2 22l8-12 8 12 8-12 8 12 8-12" fill="none" stroke="#ffb000" stroke-width="4" stroke-linejoin="round"/>' + dot(44, 16, 10, '#8a4fc7'),
+  ink: '<path d="M4 18q3-8 10-5 4-8 12-3 8-6 18-2v16q-12 4-18-1-7 5-12 0-8 3-10-5z" fill="#1c1a3a"/>' + dot(6, 7, 2, '#7a42c4') + dot(18, 4, 2.5, '#7a42c4') + dot(44, 16, 10, '#7a42c4'),
+  embers: [[5, 7, 1.5, '#ffb03a'], [10, 18, 2, '#ff5a14'], [16, 6, 2, '#ff5a14'], [21, 22, 2.5, '#ffb03a'], [26, 11, 2.5, '#e0321a'], [31, 24, 2, '#ff5a14']].map(([x, y, r, c]) => dot(+x, +y, +r, String(c))).join('') + dot(44, 16, 10, '#4a2020'),
+  fireflies: [[8, 20], [17, 8], [28, 21]].map(([x, y]) => dot(x, y, 6, '#a8d820', 0.35) + dot(x, y, 2.4, '#8fbf00')).join('') + dot(44, 16, 10, '#22427c'),
+  popcorn: [[8, 19], [18, 8], [28, 20]].map(([x, y]) => dot(x + 3, y + 2, 3.5, '#ffc93a') + dot(x - 2, y, 4, '#fff') + dot(x + 1, y - 3, 3.5, '#fff3cf')).join('') + dot(44, 16, 10, '#e8352c'),
+  toxic: dot(8, 18, 6, '#8a4fc7', 0.6) + dot(18, 13, 7, '#5fcf2e', 0.7) + dot(30, 18, 8, '#8a4fc7', 0.6) + dot(24, 7, 2, '#5fcf2e') + dot(10, 7, 1.8, '#5fcf2e') + dot(44, 16, 10, '#5fcf2e'),
+  echo: dot(14, 16, 7, '#1467d8', 0.2) + dot(23, 16, 8, '#1467d8', 0.35) + dot(33, 16, 9, '#1467d8', 0.55) + dot(44, 16, 10, '#1467d8'),
+  sparks: '<path d="M36 22L22 26M36 20L14 18M36 17L18 8M36 14L26 4" stroke="#f5a800" stroke-width="2.200" stroke-linecap="round"/>' + dot(10, 25, 1.6, '#4a90e8') + dot(8, 11, 1.6, '#f5a800') + dot(44, 16, 10, '#5a6a85'),
+  rings: [[7, 3, 6], [18, 4, 8], [30, 5, 11]].map(([x, a, b]) => `<ellipse cx="${x}" cy="16" rx="${a}" ry="${b}" fill="none" stroke="#9fb0c8" stroke-width="3"/>`).join('') + dot(44, 16, 10, '#ff8a1f'),
+  aurora: '<path d="M2 22Q12 14 22 20T44 18V8Q32 10 22 4T2 8z" fill="#a45cf0" opacity=".45"/><path d="M2 24Q12 16 22 22T44 22V14Q32 18 22 12T2 16z" fill="#23cf8a"/>' + dot(44, 16, 10, '#1b2a5c'),
+  dna: '<path d="M7 9v14M12 12v8M22 9v14M32 12v8M27 9v14" stroke="#9fb0c8" stroke-width="2"/><path d="M2 16q7-14 15 0t15 0 12-6" fill="none" stroke="#16a37b" stroke-width="3.500"/><path d="M2 16q7 14 15 0t15 0 12 6" fill="none" stroke="#ef5da0" stroke-width="3.500"/>' + dot(44, 16, 10, '#16a37b'),
+  fireworks: [[10, 12, '#e8352c'], [25, 18, '#1467d8']].map(([x, y, c]) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = i * 0.785, C = Math.cos(a), S = Math.sin(a); return `<path d="M${(+x + C * 3).toFixed(1)} ${(+y + S * 3).toFixed(1)}L${(+x + C * 8).toFixed(1)} ${(+y + S * 8).toFixed(1)}" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`; }).join('')).join('') + dot(44, 16, 10, '#ffc61a'),
 };
 const LOCK = '<svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4.200a3 3 0 0 1 6 0V6" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="1" y="6" width="10" height="7" rx="1.600" fill="currentColor"/></svg>';
 

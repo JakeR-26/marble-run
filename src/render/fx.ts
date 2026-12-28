@@ -2,13 +2,15 @@ import type { MarbleLook, SimEvent } from '../types.ts';
 import { hexRgb } from './skins.ts';
 
 /** Metres between puffs. */
-const GAP: Partial<Record<MarbleLook['trail'], number>> = { smoke: 0.95, sparkle: 0.6, bubbles: 1.1, twin: 0.32, helix: 0.3, comet: 0.36, fire: 0.42, confetti: 0.8, snow: 0.65, slime: 0.5, coins: 1.3, stardust: 0.42 };
+const GAP: Partial<Record<MarbleLook['trail'], number>> = { smoke: 0.95, sparkle: 0.6, bubbles: 1.1, twin: 0.32, helix: 0.3, comet: 0.36, fire: 0.42, confetti: 0.8, snow: 0.65, slime: 0.5, coins: 1.3, stardust: 0.42,
+  dotted: 1.1, racing: 0.18, leaves: 0.75, petals: 0.6, zigzag: 0.3, ink: 0.5, embers: 0.45, fireflies: 0.9, popcorn: 0.75, toxic: 0.5, echo: 1.2, sparks: 0.36, rings: 3.4, aurora: 0.3, dna: 0.24, fireworks: 5 };
 const LIME = [0.72, 0.98, 0.3], SLIME = [0.36, 0.82, 0.18];
 const SLOTS = 32; // marbles we keep trail state for
 /** Extra numbers per particle: velocity, age, life, start size, growth per life, start alpha, gravity, drag, kind (1 = trail) */
 const X = 11;
 const PI2 = Math.PI * 2;
 const SMOKE = [0.82, 0.8, 0.78], SOOT = [0.42, 0.4, 0.42], HOT = [1, 0.93, 0.6], WHITE = [1, 1, 1], GOLD = [1, 0.8, 0.22], DUST = [0.93, 0.87, 0.77], FIRE = [1, 0.62, 0.15], AQUA = [0.55, 0.95, 1];
+const LEAVES = [[0.88, 0.32, 0.12], [0.96, 0.6, 0.14], [0.72, 0.2, 0.1], [0.98, 0.78, 0.25]], PETALS = [[1, 0.66, 0.8], [1, 0.84, 0.91], [1, 0.97, 0.98]], INKY = [0.09, 0.08, 0.2], VIOLET = [0.5, 0.26, 0.78], CORN = [1, 0.95, 0.78], GLOW = [0.85, 1, 0.42], SPARK = [0.75, 0.88, 1];
 const CONFETTI = [[0.95, 0.27, 0.2], [1, 0.8, 0.2], [0.17, 0.6, 0.93], [0.25, 0.75, 0.42], [1, 0.45, 0.7], [1, 0.97, 0.88]];
 
 /**
@@ -129,6 +131,21 @@ export class Fx {
       else if (t === 'slime') { const big = w % 3 === 0; this.add(qx + (this.rnd() - 0.5) * 0.3, qy - 0.25, qz + (this.rnd() - 0.5) * 0.3, 0, big ? 0.3 : 1.6, 0, big ? SLIME : LIME, big ? 0.3 : 0.12, big ? 0.35 : -0.5, 0.75 * fade, big ? 0.7 : 0.45, big ? 0.2 : 9, 0, 1); }
       else if (t === 'coins') this.add(qx, qy + 0.15, qz, vx * 0.3 + (this.rnd() - 0.5) * 2.4, 2.6 + 1.5 * this.rnd(), vz * 0.3 + (this.rnd() - 0.5) * 2.4, w % 3 ? GOLD : HOT, 0.13, -0.15, fade, 0.65, 13, 0.6, 1);
       else if (t === 'stardust') { const a = this.rnd() * PI2, r = 0.5 * Math.sqrt(this.rnd()), k = w % 4; this.hue(0.55 + 0.35 * this.rnd()); this.add(qx - uz * Math.cos(a) * r, qy + Math.sin(a) * r, qz + ux * Math.cos(a) * r, vx * 0.04, 0.2, vz * 0.04, k === 0 ? WHITE : this.tmp, k === 0 ? 0.06 : k === 1 ? 0.26 : 0.1, -0.6, (k === 1 ? 0.3 : 1) * fade, 0.95, 0, 0, 1); }
+      else if (t === 'dotted') this.add(qx, qy, qz, 0, 0, 0, c[w % 3], 0.2, -0.35, 0.95 * fade, 0.75, 0, 0, 1);
+      else if (t === 'racing') { const k = (w % 3) - 1, l2 = Math.hypot(ux, uz) || 1; this.add(qx + (uz / l2) * k * 0.26, qy - 0.1, qz - (ux / l2) * k * 0.26, 0, 0, 0, k ? c[0] : c[1], 0.14, -0.5, 0.9 * fade, 0.36, 0, 0, 1); }
+      else if (t === 'leaves' || t === 'petals') { const leaf = t === 'leaves', a = w * 2.4, s = leaf ? 0.12 : 0.085; this.add(qx + Math.cos(a) * 0.35, qy + 0.15 + 0.3 * this.rnd(), qz + Math.sin(a) * 0.35, vx * 0.12 + Math.cos(a) * 1.6, 1.2 + this.rnd(), vz * 0.12 + Math.sin(a) * 1.6, leaf ? LEAVES[w & 3] : PETALS[w % 3], s * (0.8 + 0.5 * this.rnd()), -0.2, fade, leaf ? 0.95 : 1.05, leaf ? 3.2 : 2, 1.8, 1); }
+      else if (t === 'zigzag') { const q = (w % 12) / 6, k = (q < 1 ? q * 2 - 1 : 3 - q * 2) * 0.45, l2 = Math.hypot(ux, uz) || 1; this.add(qx + (uz / l2) * k, qy, qz - (ux / l2) * k, 0, 0, 0, w % 12 < 6 ? c[1] : c[2], 0.15, -0.6, 0.95 * fade, 0.55, 0, 0, 1); }
+      else if (t === 'ink') { const big = w % 3 === 0; this.add(qx + (this.rnd() - 0.5) * 0.4, qy - 0.1, qz + (this.rnd() - 0.5) * 0.4, vx * 0.05, big ? 0.2 : 1.4, vz * 0.05, big ? INKY : VIOLET, big ? 0.24 : 0.08, big ? 0.9 : -0.3, (big ? 0.7 : 0.9) * fade, big ? 0.75 : 0.5, big ? -0.3 : 7, 1, 1); }
+      else if (t === 'embers') this.add(qx + (this.rnd() - 0.5) * 0.6, qy + (this.rnd() - 0.5) * 0.4, qz + (this.rnd() - 0.5) * 0.6, vx * 0.1 + (this.rnd() - 0.5) * 1.5, 0.8 + 1.6 * this.rnd(), vz * 0.1 + (this.rnd() - 0.5) * 1.5, w % 3 === 0 ? HOT : w % 3 === 1 ? FIRE : LEAVES[0], 0.045 + 0.05 * this.rnd(), -0.6, fade, 0.95, -2.2, 1, 1);
+      else if (t === 'fireflies') { const a = this.rnd() * PI2, r = 0.35 + 0.5 * this.rnd(), X1 = qx + Math.cos(a) * r, Y1 = qy + 0.1 + 0.6 * this.rnd(), Z1 = qz + Math.sin(a) * r, p = this.rnd() - 0.5, s = this.rnd() - 0.5; this.add(X1, Y1, Z1, p, 0.3, s, GLOW, 0.2, 0.3, 0.32 * fade, 1.1, 0, 0, 1); this.add(X1, Y1, Z1, p, 0.3, s, w & 1 ? HOT : GLOW, 0.07, 0, fade, 1.1, 0, 0, 1); }
+      else if (t === 'popcorn') { const a = this.rnd() * PI2, p = Math.cos(a) * 1.8 + vx * 0.3, s = Math.sin(a) * 1.8 + vz * 0.3, u = 3 + 1.8 * this.rnd(); this.add(qx, qy + 0.1, qz, p, u, s, WHITE, 0.12, 0, fade, 0.7, 12, 0.5, 1); this.add(qx + 0.09, qy + 0.05, qz + 0.06, p, u, s, w & 1 ? CORN : GOLD, 0.09, 0, fade, 0.7, 12, 0.5, 1); }
+      else if (t === 'toxic') { const drop = w % 4 === 3; this.add(qx + (this.rnd() - 0.5) * 0.35, qy, qz + (this.rnd() - 0.5) * 0.35, vx * 0.08, drop ? 1.5 : 0.5, vz * 0.08, drop ? LIME : w & 1 ? SLIME : VIOLET, drop ? 0.08 : 0.2, drop ? 0 : 1.3, (drop ? 1 : 0.42) * fade, drop ? 0.7 : 0.8, drop ? -1 : -0.8, 1.2, 1); }
+      else if (t === 'echo') { this.add(qx, qy, qz, 0, 0, 0, c[0], 0.46, -0.45, 0.4 * fade, 0.6, 0, 0, 1); this.add(qx, qy, qz, 0, 0, 0, c[1], 0.24, -0.45, 0.45 * fade, 0.6, 0, 0, 1); }
+      else if (t === 'sparks') { const a = this.rnd() * PI2, s = 2 + 3 * this.rnd(); this.add(qx, qy - 0.3, qz, vx * 0.35 + Math.cos(a) * s, 1.5 + 3 * this.rnd(), vz * 0.35 + Math.sin(a) * s, w % 3 === 0 ? SPARK : w % 3 === 1 ? HOT : GOLD, 0.055, -0.6, fade, 0.55, 14, 0.6, 1); }
+      else if (t === 'rings') { const l2 = Math.hypot(ux, uz) || 1, sx = uz / l2, sz = -ux / l2; for (let q = 0; q < 12; q++) { const a = (q / 12) * PI2, C = Math.cos(a), S = Math.sin(a); this.add(qx + sx * C * 0.34, qy + S * 0.34, qz + sz * C * 0.34, sx * C * 1.3, S * 1.3, sz * C * 1.3, q % 3 ? WHITE : c[0], 0.13, 0.5, 0.6 * fade, 0.75, 0, 0.8, 1); } }
+      else if (t === 'aurora') { const k = w % 3, h = w * 0.045; this.hue(0.38 + 0.2 * Math.sin(h * 2) + k * 0.13); this.add(qx + uz * 0.25 * Math.sin(w * 0.21), qy - 0.05 + k * 0.3, qz - ux * 0.25 * Math.sin(w * 0.21), 0, 0.5, 0, this.tmp, 0.24, -0.3, (0.62 - k * 0.14) * fade, 0.62, 0, 0, 1); }
+      else if (t === 'dna') { const k = Math.floor(w / 5) * 0.5, m = w % 5, l2 = Math.hypot(ux, uz) || 1, r = m === 0 ? 0.44 : m === 1 ? -0.44 : (m - 3) * 0.2, on = m < 2 || Math.floor(w / 5) % 2 === 0; if (on) { const s = Math.cos(k) * r; this.add(qx + (uz / l2) * s, qy + Math.sin(k) * r, qz - (ux / l2) * s, 0, 0, 0, m === 0 ? c[0] : m === 1 ? c[1] : c[2], m < 2 ? 0.17 : 0.075, -0.4, fade, 0.7, 0, 0, 1); } }
+      else if (t === 'fireworks') { this.hue(this.rnd()); const a0 = this.rnd() * PI2; for (let q = 0; q < 14; q++) { const h = 1 - (2 * q + 1) / 14, r = Math.sqrt(1 - h * h), a = a0 + q * 2.4; this.add(qx, qy + 1, qz, vx * 0.3 + Math.cos(a) * r * 4, 1.2 + h * 4, vz * 0.3 + Math.sin(a) * r * 4, q % 4 ? this.tmp : HOT, 0.085, -0.4, fade, 0.7, 5, 2.2, 1); } }
       else { const a = this.rnd() * PI2, r = 0.2 + 0.3 * this.rnd(); this.add(qx - uz * Math.cos(a) * r, qy + Math.sin(a) * r, qz + ux * Math.cos(a) * r, vx * 0.12, 0.6, vz * 0.12, w % 3 === 0 ? WHITE : w % 3 === 1 ? c[1] : GOLD, 0.085, -0.7, fade, 0.6, 2, 1, 1); }
     }
     l[o + 6] = n >= 12 ? 0 : d - (at - gap);

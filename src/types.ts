@@ -95,14 +95,20 @@ export type SimEventType = 'hit' | 'land' | 'wall' | 'peg' | 'bumper' | 'pad' | 
 export interface SimEvent { type: SimEventType; tick: number; i: number; /** other marble or -1 */ j: number; strength: number; x: number; y: number; z: number }
 
 /** ---- Customisation: small JSON object, sanitised by sanitizeLook() in src/render/skins.ts ---- */
-export type PatternId = 'solid' | 'swirl' | 'catseye' | 'stripes' | 'dots' | 'galaxy' | 'checker' | 'marbled' | 'beachball' | 'smiley' | 'star' | 'eightball'
+export type PatternId = ExtraPatternId | 'solid' | 'swirl' | 'catseye' | 'stripes' | 'dots' | 'galaxy' | 'checker' | 'marbled' | 'beachball' | 'smiley' | 'star' | 'eightball'
   | 'zebra' | 'hearts' | 'bolt' | 'target' | 'peppermint' | 'honeycomb' | 'camo' | 'leopard' | 'web' | 'watermelon' | 'basketball' | 'football' | 'tennis' | 'donut' | 'eyeball' | 'pumpkin' | 'skull' | 'cat' | 'planet' | 'jupiter' | 'lava' | 'disco';
+export type ExtraPatternId = 'spiral' | 'halves' | 'tartan' | 'terrazzo' | 'waves' | 'argyle' | 'clover' | 'crescent' | 'paws' | 'notes' | 'bricks' | 'ladybird' | 'bee' | 'baseball' | 'bowling' | 'volleyball' | 'cookie' | 'strawberry' | 'citrus'
+  | 'tiger' | 'giraffe' | 'cow' | 'scales' | 'peacock' | 'kiwi' | 'sushi' | 'pizza' | 'panda' | 'fox' | 'frog' | 'pig' | 'robot' | 'alien' | 'ninja' | 'craters' | 'circuit' | 'stained' | 'aurora' | 'coderain' | 'supernova';
 export type FinishId = 'glossy' | 'matte' | 'metal' | 'glass'
-  | 'frosted' | 'glitter' | 'pearl' | 'crackle' | 'chrome' | 'holo' | 'gold';
+  | 'frosted' | 'glitter' | 'pearl' | 'crackle' | 'chrome' | 'holo' | 'gold'
+  | 'satin' | 'stone' | 'sepia' | 'wood' | 'brushed' | 'negative' | 'neon' | 'ice' | 'pixel' | 'copper' | 'oil' | 'diamond';
 export type TrailId = 'none' | 'ribbon' | 'sparkle' | 'smoke' | 'rainbow'
-  | 'bubbles' | 'twin' | 'confetti' | 'snow' | 'slime' | 'comet' | 'helix' | 'fire' | 'coins' | 'stardust';
-export type HatId = 'none' | 'party' | 'crown' | 'propeller' | 'cone' | 'halo' | 'horns' | 'tophat' | 'duck'
+  | 'bubbles' | 'twin' | 'confetti' | 'snow' | 'slime' | 'comet' | 'helix' | 'fire' | 'coins' | 'stardust'
+  | 'dotted' | 'racing' | 'leaves' | 'petals' | 'zigzag' | 'ink' | 'embers' | 'fireflies' | 'popcorn' | 'toxic' | 'echo' | 'sparks' | 'rings' | 'aurora' | 'dna' | 'fireworks';
+export type HatId = ExtraHatId | 'none' | 'party' | 'crown' | 'propeller' | 'cone' | 'halo' | 'horns' | 'tophat' | 'duck'
   | 'bow' | 'beanie' | 'egg' | 'flower' | 'catears' | 'bunny' | 'chef' | 'cowboy' | 'gradcap' | 'boppers' | 'mushroom' | 'headphones' | 'santa' | 'sombrero' | 'cactus' | 'fin' | 'mohawk' | 'pirate' | 'viking' | 'cake' | 'antlers' | 'unicorn' | 'wizard' | 'ufo';
+export type ExtraHatId = 'cap' | 'sweatband' | 'bucket' | 'fez' | 'sprout' | 'cherry' | 'paperhat' | 'beret' | 'hardhat' | 'bowler' | 'bulb' | 'goggles' | 'bearears' | 'boater' | 'icecream' | 'burger' | 'pineapple' | 'cheese' | 'froggy' | 'crab'
+  | 'knight' | 'samurai' | 'jesterhat' | 'octopus' | 'snail' | 'penguin' | 'rocket' | 'snowman' | 'campfire' | 'castle' | 'rainbow' | 'dragon';
 /** Not only looks: how it rolls too, see SIZES in src/sim/world.ts. */
 export type SizeId = 'small' | 'medium' | 'large';
 export interface MarbleLook { a: string; b: string; c: string; /** '#rrggbb' */ pattern: PatternId; finish: FinishId; trail: TrailId; hat: HatId; size: SizeId }

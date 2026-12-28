@@ -44,6 +44,7 @@ Game title: MARBLE RUN.
 - `createUI(root: HTMLElement, h: UIHooks): UI` (`src/ui/index.ts`); `UIHooks`/`UI` are in `src/ui/types.ts`
 
 ## Unlocks, sizes, steering, hop
+- Newer items live beside the first ones: patterns in `src/render/patterns.ts` (one paint function each, helpers in `paintkit.ts`), hats in `src/render/hats2.ts` (shapes in `hatkit.ts`, under 500 triangles each), trails in `fx.ts` (aim for 35 live particles or fewer, about 50 at most, at 18 m/s: twelve marbles share 430). A new item also needs its id in `src/types.ts`, a line in `skins.ts` and, for a trail, an icon in `src/ui/customise.ts`. Raise `GAME_PROTOCOL` with them, or older pages show the default look instead.
 - `src/render/skins.ts` lists every item; `cost` = race points to unlock, none = free. `src/ui/store.ts` holds the wallet (browser storage, not enforced online). A race pays its points once, only when at least one other person is in it.
 - `SIZES` in `src/sim/world.ts`: drag only differs on the ground, so jumps and cannons carry every size equally far. Drag is the knob that evens out finishing times; check with a mixed bot field on all tracks after touching it.
 - `steer` (0..1, host, lobby) goes through `steerForce()`: 0.5 is the feel the tracks were tuned with. Sizes and steer are frozen into `RaceInfo` at the start of a race.
