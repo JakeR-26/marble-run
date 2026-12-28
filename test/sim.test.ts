@@ -309,6 +309,29 @@ test('hop: over half a metre, once per press', () => {
   w.inputs[0] = 0; w.step(); w.step(); w.inputs[0] = IN_HOP; w.step(); assert.equal(w.events.filter((e) => e.type === 'hop').length, 2, 'and again after letting go');
 });
 
+test('round a loop, steering, a dash and a hop all take a marble off the side it was pressed against', () => {
+  const t = make({ R: 3.4, left: 4, right: 4, railL: 0.4, railR: 0.4, slope: 0 }, (q) => q.straight(20).loop(6, -8).straight(20)), r = t.ribbons[0], start = r.S[r.prog.findIndex((_, e) => r.T[3 * e + 1] > 0.02)];
+  const side = (bits: number, top: number) => { // how far right of the middle it is, a quarter and three quarters of the way round
+    const w = new World(t, 1); put(w, 0, over(t, 0, 15), along(t, 0, 15, 30)); w.s[F.DASH] = 0; const out: number[] = []; let left = top, low = 9;
+    for (let k = 0; k < 600 && out.length < 2; k++) { const e = w.index.segI[w.s[F.SEG]], u = (r.S[e] - start) / (12 * Math.PI); w.inputs[0] = u > 0.25 && left-- > 0 ? bits : 0; w.step(); const x = [0, 1, 2].reduce((a, c) => a + (w.s[c] - r.P[3 * e + c]) * r.N[3 * e + c], 0); if (u > 0.25) low = Math.min(low, x); if (u > [0.25, 0.6][out.length]) out.push(x); }
+    return [...out, low];
+  };
+  const none = side(0, 0), steer = side(IN_LEFT, 999), wrong = side(IN_RIGHT, 999), dash = side(IN_DASH | IN_LEFT, 3); assert.ok(none[0] > 0.8 && none[1] > 0.4, 'the drift of the loop carries it to the right ' + none);
+  assert.ok(steer[1] < 0.1 && wrong[1] > none[1] + 0.5, `left is left even upside down: ${steer} ${wrong}`); assert.ok(dash[2] < none[2] - 0.5, `dash ${dash} against ${none}`);
+  const w = new World(t, 1); put(w, 0, over(t, 0, 15), along(t, 0, 15, 30)); let hop = 0; for (let k = 0; k < 330; k++) { w.inputs[0] = r.U[3 * w.index.segI[w.s[F.SEG]] + 1] < -0.5 ? IN_HOP : 0; w.step(); hop = Math.max(hop, w.s[F.AIR]); } assert.ok(hop > 0.05, 'off the ceiling'); assert.equal(w.s[F.LOST], 0); assert.ok(w.s[F.PROG] > 60);
+});
+
+test('a hop right on landing keeps the speed, one at the lip of a ramp goes further, and hopping along gains nothing', () => {
+  const t = make({ ...BOARD, slope: 8 }, (q) => q.straight(300)), drop = (at: number) => { // falls 5 m on to the board; presses this many ticks from touching down
+    let down = 0; const run = (press: number) => { const w = new World(t, 1); put(w, 0, over(t, 0, 15, 0, 5), along(t, 0, 15, 16)); for (let k = 0; k < 160; k++) { if (!down && k > 5 && w.s[F.AIR] === 0) down = k; w.inputs[0] = k >= press && k < press + 4 ? IN_HOP : 0; w.step(); } return { v: Math.hypot(w.s[3], w.s[4], w.s[5]), good: w.events.some((e) => e.type === 'hop' && e.j === -2) }; };
+    const plain = run(1e9); return { plain, hop: run(down + at) };
+  };
+  for (const at of [-12, 0, 8]) { const q = drop(at); assert.ok(q.hop.good, 'in time at ' + at); assert.ok(q.hop.v > q.plain.v + 1.5, `${at}: ${q.hop.v} against ${q.plain.v}`); } for (const at of [-24, 70]) assert.ok(!drop(at).hop.good, 'too far out at ' + at);
+  const flat = make({ ...BOARD, slope: 0 }, (q) => q.straight(300)), f = new World(flat, 1); put(f, 0, over(flat, 0, 15), along(flat, 0, 15, 15)); let was = 0; for (let k = 0; k < 900; k++) { f.inputs[0] = f.s[F.AIR] === 0 && was === 0 ? IN_HOP : 0; was = f.inputs[0]; f.step(); } assert.ok(f.speed(0) < 15, 'hopping on the flat ' + f.speed(0));
+  const ramp = make({ ...BOARD, slope: 0 }, (q) => q.straight(60).gap(90, 60, 'next').straight(60)), leap = (at: number) => { const w = new World(ramp, 1); put(w, 0, over(ramp, 0, 15), along(ramp, 0, 15, 20)); const s0 = ramp.ribbons[0].P[2]; for (let k = 0; k < 900; k++) { const d = Math.hypot(w.s[0] - ramp.ribbons[0].P[0], w.s[2] - s0); w.inputs[0] = d > 78 - at && d < 80 - at ? IN_HOP : 0; w.step(); if (d > 73 && w.s[1] < ramp.ribbons[0].P[1] - 6) return d - 78; } return 0; };
+  assert.ok(leap(1.5) > leap(1e3) * 1.35, `${leap(1.5)} against ${leap(1e3)}`); assert.ok(leap(-1.2) > leap(1e3) * 1.2, 'just gone over it still counts');
+});
+
 test('every size hops to the same height, the larger the sooner down again; the slider goes from none to three times as high', () => {
   const t = make({ ...BOARD, slope: 6 }, (q) => q.straight(200)), leap = (z: 'small' | 'medium' | 'large', x: number) => { const w = new World(t, 1); w.setSize(0, z); w.hopUp = hopHeight(x); put(w, 0, over(t, 0, 15, 0, SIZES[z].r), along(t, 0, 15, 8)); for (let k = 0; k < 20; k++) w.step(); w.inputs[0] = IN_HOP; let top = 0, air = 0; for (let k = 0; k < 130; k++) { w.step(); top = Math.max(top, gapTo(w, 0, 0) - SIZES[z].r); if (w.s[F.AIR] > 0) air++; } return { top, air }; };
   const [a, b, c] = (['small', 'medium', 'large'] as const).map((z) => leap(z, 0.5)); for (const q of [a, b, c]) assert.ok(Math.abs(q.top - TUNE.hop) < 0.06, 'height ' + q.top); assert.ok(a.air > b.air + 3 && b.air > c.air + 2, [a.air, b.air, c.air].join());

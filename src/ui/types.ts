@@ -26,9 +26,11 @@ export interface UIHooks {
   /** Touch buttons currently held, as an IN_* bitmask. OR it with the keyboard bits. */
   touchInput(bits: number): void;
   /** The shortcut now being shown again, or null. While there is one, it comes before the results. */
-  replay(): { slot: number; name: string; metres: number } | null;
+  replay(): { slot: number; name: string; metres: number; /** which of how many */ nr: number; of: number } | null;
   /** Seen enough: on to the results. */
   skipReplay(): void;
+  /** Seen enough of this one. */
+  nextReplay(): void;
   /** Click / hover / error noises. Optional. Also a good moment for Sound.unlock(). */
   sound?(kind: 'tap' | 'back' | 'pick' | 'start' | 'error'): void;
 }

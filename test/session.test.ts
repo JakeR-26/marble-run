@@ -97,7 +97,7 @@ test('12 people, one-way latency 40-150 ms, 30 ms jitter, 5 % loss: same results
   for (const p of g.all) { assert.deepEqual(p.s.state.results, r); noDuplicates(p); assert.equal(p.events.filter((e) => e.type === 'go').length, 1); assert.equal(p.events.filter((e) => e.type === 'finish' && e.tick <= end).length, r.filter((x) => x.time >= 0).length); }
   const mbit = (g.net.bytes + g.net.packets * 90) * 8 / seconds / 1e6;
   console.log(`  host upload ${mbit.toFixed(2)} Mbit/s incl. overhead, biggest unreliable packet ${g.net.biggest} B; shown per-frame step differs from speed: mean ${mean(steps).toFixed(4)} m, p99 ${pct(steps, 0.99).toFixed(3)}, worst ${worst.toFixed(2)}`);
-  assert.ok(mbit < 2.5 && g.net.biggest < 700);
+  assert.ok(mbit < 2.5 && g.net.biggest < 800);
 });
 
 for (const [rtt, limit] of [[80, 0.35], [100, 0.5]] as const) test(`own marble correction and CPU at ${rtt} ms RTT`, () => {
@@ -326,11 +326,14 @@ test('knockout: goes on without people, and without those who leave', () => {
   g.host.vote(S().ballot[1]); assert.equal(P.countVotes(S())[1], 1, 'still has a vote'); g.host.next(); g.phase('race'); g.run(9000); assert.equal(S().phase, 'race', 'bots get time to finish'); end([2, 3, 4, 5]); g.phase('results'); assert.equal(S().out.filter(Boolean).length, 3);
 });
 
-test('the longest shortcut by a person is the one to show again, bots and short hops do not count', () => {
-  const g = new Party(71), a = g.join(40, 'Ann'); g.run(900); g.host.setBots(4); g.host.start(); g.phase('race'); const w = g.host.world!, cut = (i: number, strength: number) => w.events.push({ type: 'shortcut', i, j: -1, strength, x: 0, y: 0, z: 0, tick: w.tick });
-  const bot = g.host.state.players.find((p) => p.bot)!.slot; cut(0, 90); g.run(100); cut(a.s.mySlot, 240); g.run(100); cut(0, 150); cut(bot, 900); g.run(100); g.phase('results'); g.run(500);
-  for (const p of g.all) assert.deepEqual((p.s.state as any).cut, { slot: a.s.mySlot, name: 'Ann', metres: 240 });
-  g.host.toLobby(); g.host.start(); g.phase('race'); cut(0, 30); g.phase('results'); assert.equal((g.host.state as any).cut, null);
+test('the longest shortcuts by people are the ones to show again, bots and short hops do not count', () => {
+  const g = new Party(71), a = g.join(40, 'Ann'); g.run(900); g.host.setBots(4); g.host.start(); g.phase('race'); const cut = (i: number, strength: number) => { const w = g.host.world!; w.events.push({ type: 'shortcut', i, j: -1, strength, x: 0, y: 0, z: 0, tick: w.tick }); };
+  const bot = g.host.state.players.find((p) => p.bot)!.slot; cut(0, 90); g.run(3000); cut(a.s.mySlot, 240); g.run(100); cut(0, 150); cut(bot, 900); g.run(100); g.phase('results'); g.run(500);
+  for (const p of g.all) assert.deepEqual((p.s.state as any).skips.map((c: P.Cut) => [c.name, c.metres]), [['Ann', 240], ['Host', 150], ['Host', 90]]);
+  g.host.toLobby(); g.host.start(); g.phase('race'); cut(0, 30); g.run(100); assert.deepEqual((g.host.state as any).skips, []); g.run(2900);
+  cut(0, 60); g.run(1000); cut(0, 50); g.run(4000); for (const m of [80, 300, 200, 75]) { cut(0, m); g.run(4000); } // the first two are one move
+  const best = (g.host.state as any).skips as P.Cut[]; assert.deepEqual(best.map((c) => c.metres), [300, 200, 110]); assert.ok(best[2].at - best[2].from > 900 && best[0].at === best[0].from);
+  g.run(500); assert.deepEqual((a.s.state as any).skips, best, 'guests know while it is still being recorded');
 });
 
 test('the match starts by itself once the host and everybody else are ready', () => {

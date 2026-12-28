@@ -59,7 +59,7 @@ export class Fx {
         if (e.j === -2) { this.cannon(i, x, y, z); break; }
         for (let q = 0; q < 12; q++) { const a = (q / 12) * PI2; this.add(x + Math.cos(a) * 0.5, y + 0.1, z + Math.sin(a) * 0.5, Math.cos(a) * 9, 0.6, Math.sin(a) * 9, q & 1 ? GOLD : WHITE, 0.16, -0.5, 1, 0.35, 0, 4, 0); }
         this.burst(6, x, y + 0.2, z, 6, 4, 1, c[1], 0.1, -0.5, 1, 0.55, 16, 1); break;
-      case 'hop': for (let q = 0; q < 6; q++) { const a = ((q + this.rnd()) / 6) * PI2; this.add(x + Math.cos(a) * 0.3, y - 0.42, z + Math.sin(a) * 0.3, Math.cos(a) * 2, 0.4, Math.sin(a) * 2, WHITE, 0.1, 0.8, 0.5, 0.28, 0, 3, 0); } break;
+      case 'hop': if (e.j === -2) this.burst(8, x, y - 0.3, z, 4, 1.5, 0.7, GOLD, 0.08, -0.5, 1, 0.4, 4, 2, 0.45); for (let q = 0; q < 6; q++) { const a = ((q + this.rnd()) / 6) * PI2; this.add(x + Math.cos(a) * 0.3, y - 0.42, z + Math.sin(a) * 0.3, Math.cos(a) * 2, 0.4, Math.sin(a) * 2, WHITE, 0.1, 0.8, 0.5, 0.28, 0, 3, 0); } break;
       case 'land': {
         const n = 4 + Math.round(10 * k);
         for (let q = 0; q < n; q++) { const a = ((q + this.rnd() * 0.6) / n) * PI2, s = 2.5 + 5 * k; this.add(x + Math.cos(a) * 0.4, y - 0.4, z + Math.sin(a) * 0.4, Math.cos(a) * s, 0.7 + this.rnd(), Math.sin(a) * s, DUST, 0.12 + 0.08 * k, 1.1, 0.6, 0.45, -0.5, 4, 0); } break;

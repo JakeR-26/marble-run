@@ -36,11 +36,11 @@ export function botInput(w: World, i: number, skill: number): number {
       const dx = s[q] - s[o], dy = s[q + 1] - s[o + 1], dz = s[q + 2] - s[o + 2], d = dx * dx + dy * dy + dz * dz; if (d >= best) continue; best = d;
       lane = Math.max(-0.6 * half, Math.min(0.6 * half, (s[q] - P[a]) * N[a] + (s[q + 1] - P[a + 1]) * N[a + 1] + (s[q + 2] - P[a + 2]) * N[a + 2])); }
   }
-  const look = 0.35, x = (s[o] - P[a]) * N[a] + (s[o + 1] - P[a + 1]) * N[a + 1] + (s[o + 2] - P[a + 2]) * N[a + 2];
+  const loop = s[o + F.AIR] === 0 && w.pressed(o) > 0, look = 0.35, x = (s[o] - P[a]) * N[a] + (s[o + 1] - P[a + 1]) * N[a + 1] + (s[o + 2] - P[a + 2]) * N[a + 2];
   const vx = s[o + 3] * N[a] + s[o + 4] * N[a + 1] + s[o + 5] * N[a + 2], drift = (P[m] - P[a]) * N[a] + (P[m + 1] - P[a + 1]) * N[a + 1] + (P[m + 2] - P[a + 2]) * N[a + 2];
-  const err = x + vx * look - lane - drift * 0.5, slack = 0.35 + 0.8 * (1 - skill);
+  const err = x + vx * look - lane - drift * 0.5, slack = (loop ? 1.3 : 0.35) + 0.8 * (1 - skill); // steering bites hard in a loop: only use it to come off the side
   if (((w.tick >> 3) + i * 5) % 6 < 2 + 4 * skill && (err > slack || err < -slack)) {
-    const back = s[o + 3] * T[a] + s[o + 5] * T[a + 2] < -1.5; // left and right follow the direction of travel
+    const back = s[o + 3] * T[a] + (loop ? s[o + 4] * T[a + 1] : 0) + s[o + 5] * T[a + 2] < -1.5; // left and right follow the direction of travel
     bits |= err > 0 !== back ? IN_LEFT : IN_RIGHT;
   }
   // a dash: out of a bend that is going wrong, or, when in the mood, into somebody alongside. Never one that ends beyond the edge
@@ -50,7 +50,7 @@ export function botInput(w: World, i: number, skill: number): number {
       const q = j * STRIDE; if (j === i || s[q + F.STATUS] !== STATUS.RACING || s[q + F.AIR] > 0) continue; const dx = s[q] - s[o], dy = s[q + 1] - s[o + 1], dz = s[q + 2] - s[o + 2]; if (dx * dx + dy * dy + dz * dz > 9) continue;
       const ahead = dx * T[a] + dy * T[a + 1] + dz * T[a + 2], over = dx * N[a] + dy * N[a + 1] + dz * N[a + 2]; if (Math.abs(ahead) > 0.9 || Math.abs(over) < 1.1) continue; to = over > 0 ? 1 : -1; break;
     }
-    if (to !== 0 && (x + vx * 0.3) * to < half - 2.4) { const back = s[o + 3] * T[a] + s[o + 5] * T[a + 2] < -1.5; bits = (bits & ~(IN_LEFT | IN_RIGHT)) | IN_DASH | (to > 0 !== back ? IN_RIGHT : IN_LEFT); }
+    if (to !== 0 && (x + vx * 0.3) * to < half - 2.4) { const back = s[o + 3] * T[a] + s[o + 4] * T[a + 1] + s[o + 5] * T[a + 2] < -1.5; bits = (bits & ~(IN_LEFT | IN_RIGHT)) | IN_DASH | (to > 0 !== back ? IN_RIGHT : IN_LEFT); }
   }
   return bits;
 }

@@ -22,8 +22,9 @@ import { Ears } from './ears.ts';
 import { startTicker } from './ticker.ts';
 import type { RaceView } from '../ui/hud.ts';
 import { View } from './view.ts';
-import { PREVIEW, bigCut } from './protocol.ts';
+import { PREVIEW } from './protocol.ts';
 import { Recorder, Replay } from './replay.ts';
+import type { Clip } from './replay.ts';
 
 const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP, KeyR: 256, KeyQ: 512, KeyE: 1024 }; // 256: reset, 512 and 1024: dash left and right, see pressed()
 /** Input bits for the keys held down. Opposites cancel out, since both at once means something else in the simulation; a dash key brings its own direction. */
@@ -61,27 +62,28 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const connect = (p: Promise<Transport>) => {
     const id = ++attempt; p.then((t) => { if (id !== attempt) t.close(); else adopt(t, true); }, (e) => { if (id === attempt) ui.showError(e instanceof Error ? e.message : 'That did not work. Try again?'); });
   };
-  /** The race is over: is there a shortcut worth another look? Everybody watches it at their own pace, before their own results. */
-  const rec = new Recorder(); let replay: Replay | null = null, judged = false;
-  const cutOf = (s: SessionLike) => (s.state as MatchState).cut;
+  /** The race is over: are there shortcuts worth another look? The best comes first, for those who skip the rest. Everybody watches it at their own pace, before their own results. */
+  const rec = new Recorder(); let replay: Replay | null = null, reel: Clip[] = [], judged = false;
+  const skipsOf = (s: SessionLike) => (s.state as MatchState).skips;
   function judge(s: SessionLike) {
     if (s.state.phase !== 'results') { judged = false; if (replay) { replay = null; cam.snap(); } return; }
-    if (judged) return; judged = true; const c = cutOf(s), clip = c && s.world === shown && !document.hidden ? rec.take(c.slot) : null; if (clip && s.world) { replay = new Replay(clip, s.world); cam.snap(); fx.clear(); }
+    if (judged) return; judged = true; reel = s.world === shown && !document.hidden ? rec.take(skipsOf(s)) : []; if (reel.length && s.world) { replay = new Replay(reel[0], s.world); cam.snap(); fx.clear(); }
   }
   const endReplay = () => { if (!replay) return; replay = null; cam.snap(); fx.clear(); ui.sync(); };
+  const nextReplay = () => { const c = replay && reel[reel.indexOf(replay.clip) + 1]; if (!c || !session?.world) return endReplay(); replay = new Replay(c, session.world); cam.snap(); fx.clear(); ui.sync(); };
   const leave = () => { attempt++; const s = session; session = null; s?.leave(); fx.clear(); cam.snap(); ui.showMenu(); };
   const hooks: UIHooks = {
     playSolo() { attempt++; adopt(createLoopback()); }, host() { connect(createTransportHost()); }, join(code) { connect(createTransportClient(code)); }, cancelConnect() { attempt++; }, leave,
     profile(name, look) { session?.setName(name); session?.setLook(look); },
     settings(s) { sound.setVolume(s.volume); music = s.music; view.setQuality(s.quality); },
     session: () => session, touchInput(b) { const pressed = b & ~touch; touch = b; if (pressed & (IN_LEFT | IN_RIGHT) && session?.world && spectating(session)) cycle(session, pressed & IN_LEFT ? -1 : 1); }, sound(k) { sound.unlock(); sound.ui(k); },
-    replay: () => (replay && session ? cutOf(session) : null), skipReplay: endReplay,
+    replay: () => (replay && session ? { ...replay.clip.cut, nr: reel.indexOf(replay.clip) + 1, of: reel.length } : null), skipReplay: endReplay, nextReplay,
   };
   let music = false;
   const ui = createUI(root, hooks);
 
   function onEvent(s: SessionLike, e: SimEvent) {
-    if (s.track && s.state.phase === 'race') rec.event(e, s.raceTime(), bigCut(s.track.length)); if (replay) return;
+    if (replay) return;
     ui.event(e); if (e.type !== 'finish' || e.i !== s.mySlot || !drama.myPlace) drama.event(e); const l = lookOf(s, e.i), dx = e.x - cam.eye[0], dy = e.y - cam.eye[1], dz = e.z - cam.eye[2], d = Math.hypot(dx, dy, dz);
     if (document.hidden && e.type !== 'go') return; // nobody is looking; effects would pile up until the tab comes back
     const eye = Math.max(0, watching), mineToo = e.i === eye || (e.type === 'hit' && e.j === eye);
@@ -171,7 +173,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
     const w = s?.world ?? null, t = s?.track ?? null;
     if (s && w && t) {
       if (w !== shown) begin(w, t); // no trails or confetti from the last place
-      view.pace(gap, t0); view.setTrack(t); syncLooks(s); cam.aspect = innerWidth / (innerHeight || 1); const time = s.raceTime(), m = mask(s); if (s.state.phase === 'race' && time > 0) rec.push(s, w, time);
+      view.pace(gap, t0); view.setTrack(t); syncLooks(s); cam.aspect = innerWidth / (innerHeight || 1); const time = s.raceTime(), m = mask(s); if (s.state.phase === 'race' && time > 0) { rec.want(skipsOf(s)); rec.push(s, w, time); }
       if (replay) { again(s, replay, t, dt, now); return; }
       drama.update(w, time, dt, m, s.mySlot); const i = target(s); s.pose(i, mine); cam.still = still.matches;
       if (time < -COUNT) { planShot(t, view.warm(t, 1).scenery!); cam.preview(time + COUNT + PREVIEW, t, PREVIEW); view.lit = cam.trail(time + COUNT + PREVIEW, t, PREVIEW, view.lights); }
@@ -201,7 +203,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   }
   /** One frame of the replay, in place of the race. */
   function again(s: SessionLike, r: Replay, t: Track, dt: number, now: number) {
-    r.update(dt); if (r.over) return endReplay(); const i = r.clip.slot; r.pose(i, mine); cam.still = still.matches; cam.update(dt, mine, r.world, i); follow(i);
+    r.update(dt); if (r.over) return nextReplay(); const i = r.clip.cut.slot; r.pose(i, mine); cam.still = still.matches; cam.update(dt, mine, r.world, i); follow(i);
     sound.tense(false); sound.draft(0); sound.belt(0); sound.roll(Math.hypot(mine[7], mine[8], mine[9]), r.world.grounded[i] === 1, 'main'); sound.music(music ? t.theme : null);
     fx.update(dt); view.begin(cam, now / 1000); drawMarbles(r.world, r, r.mask, looks, dt); view.end(t, r.clock, r.t, fx);
   }

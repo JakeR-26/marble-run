@@ -7,7 +7,7 @@ import { flipperAngle, flipperRate, pistonUp, trapOpen } from './motion.ts';
 
 /** All feel knobs in one place. */
 export const TUNE = {
-  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** height of the hop (m), the same for everybody, and the least time between two */ hop: 0.6, hopEvery: 0.6,
+  gravity: 22, drag: 0.0045, roll: 0.10, steer: 3.4, airSteer: 1.0, /** what counts as a loop (1/m of upward bend), how much steering gains there per m/s2 of pressure, and the most it may push as a share of that pressure */ loopBend: 0.06, loopBite: 0.12, loopMost: 0.5, /** height of the hop (m), the same for everybody, and the least time between two */ hop: 0.6, hopEvery: 0.6, /** a hop is well timed from this long before landing, */ tapEarly: 0.15, /** until this long after it, or this long either side of a lip */ tapLate: 0.12, /** how much of the energy of a big drop such a landing turns into speed, and the most that adds (m/s) */ keepDrop: 0.6, keepMost: 5, /** off the lip of a ramp: times the speed, at most so much more (m/s), and times the hop */ lipSpeed: 1.12, lipMost: 3, lipHop: 1.2,
   /** seconds between two dashes, and before the first */ dashEvery: 3, dashFirst: 2, /** at this speed a dash is as much forward as sideways */ dashTurn: 28, /** how much of the forward part counts: it is for dodging, not for speeding */ dashOn: 0.35, /** a dash goes full out for this long (s), then the marble bites again: per second, on the ground only */ dashFull: 0.18, dashGrip: 4.5, brake: 2.6, boost: 7.0, boostTime: 2.4, boostMaxSpeed: 11,
   restitution: 0.22, bounceMin: 2.2, friction: 0.55, lateralDamp: 0.35, pivotDamp: 0.8,
   marbleRest: 0.85, marbleRestMin: 0.8, /** extra bump speed when marbles knock, eased in with impact */ marbleKick: 1.6, /** and this much more from a dash */ dashKick: 5, marbleFriction: 0.08, pegRest: 0.45, bumperSpeed: 9,
@@ -20,10 +20,11 @@ export const TUNE = {
  * STALL: seconds without real gain on HIGH, TRY: respawns in a row without getting anywhere (decays with progress).
  * HOP: seconds until the next hop is allowed; held above 0 while the key stays down. AGAIN: seconds until the next reset is allowed.
  * DASH: seconds until the next dash, like HOP. DX, DY, DZ: what is left of the sideways speed the last dash lent; the ground takes it back, the air does not.
+ * TAP: seconds since the hop key went down, counting below 0 once it is up again and forgotten soon after. LAND: seconds left in which a hop still counts as right on landing, KEEP: the speed along the track (m/s) that one gives back.
  * Off the track (LOST > 0) nothing puts a marble back except the reset key, coming to rest, or falling out of the world: until then any track it touches takes it in again.
  */
-export const F = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, WX: 6, WY: 7, WZ: 8, PROG: 9, SAFE: 10, AIR: 11, LOST: 12, BOOST: 13, GHOST: 14, STUCK: 15, STATUS: 16, FINISH: 17, FALLS: 18, SEG: 19, HIGH: 20, STALL: 21, TRY: 22, HOP: 23, AGAIN: 24, DASH: 25, DX: 26, DY: 27, DZ: 28 } as const;
-export const STRIDE = 29;
+export const F = { X: 0, Y: 1, Z: 2, VX: 3, VY: 4, VZ: 5, WX: 6, WY: 7, WZ: 8, PROG: 9, SAFE: 10, AIR: 11, LOST: 12, BOOST: 13, GHOST: 14, STUCK: 15, STATUS: 16, FINISH: 17, FALLS: 18, SEG: 19, HIGH: 20, STALL: 21, TRY: 22, HOP: 23, AGAIN: 24, DASH: 25, DX: 26, DY: 27, DZ: 28, TAP: 29, LAND: 30, KEEP: 31 } as const;
+export const STRIDE = 32;
 const Rm = MARBLE_R, sqrt = Math.sqrt;
 /** Height of a hop (m) for a setting of the host's slider: 0 at 0, TUNE.hop at 0.5, three times that at 1. */
 export const hopHeight = (x: number) => Math.round(TUNE.hop * 3 * Math.max(0, Math.min(1, x)) ** 1.585 * 1000) / 1000;
@@ -41,7 +42,7 @@ export const SIZES: Record<SizeId, { r: number; m: number; turn: number; dash: n
 export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large'];
 const R_MAX = 0.6;
 /** Per-track tables shared by all worlds on the same index: where to put a marble back, finish planes, obstacle reach. */
-interface Prep { /** per ribbon: true derivative of the centre line at each sample (loops drift sideways, so T is not it) */ dP: Float32Array[]; spot: Int32Array; finish: Float64Array; finishSeg: Int32Array; obs: Float64Array; /** obstacles within reach of each 6 m column of the map */ obsCells: Map<number, Int32Array>; /** per segment: the patches lying on it, and the trapdoors among them (null = none) */ pads: (Int32Array | null)[]; traps: (Pad[] | null)[]; ground: (x: number, z: number) => number }
+interface Prep { /** per ribbon: 1 where it ends in mid-air, not in more road */ lip: Uint8Array; /** per ribbon: true derivative of the centre line at each sample (loops drift sideways, so T is not it) */ dP: Float32Array[]; spot: Int32Array; finish: Float64Array; finishSeg: Int32Array; obs: Float64Array; /** obstacles within reach of each 6 m column of the map */ obsCells: Map<number, Int32Array>; /** per segment: the patches lying on it, and the trapdoors among them (null = none) */ pads: (Int32Array | null)[]; traps: (Pad[] | null)[]; ground: (x: number, z: number) => number }
 const PREP = new WeakMap<TrackIndex, Prep>();
 
 /**
@@ -116,11 +117,38 @@ export class World {
     const px = s[o] - P[a], py = s[o + 1] - P[a + 1], pz = s[o + 2] - P[a + 2], x = -(px * N[a] + py * N[a + 1] + pz * N[a + 2]), y = R - (px * U[a] + py * U[a + 1] + pz * U[a + 2]), l = sqrt(x * x + y * y) || 1;
     const f = this.face; f[0] = (N[a] * x + U[a] * y) / l; f[1] = (N[a + 1] * x + U[a + 1] * y) / l; f[2] = (N[a + 2] * x + U[a + 2] * y) / l; return f;
   }
-  /** Straight off the surface. Not off steep walls and ceilings. */
+  /** How hard (m/s2) the bend of a loop presses the marble on to the track; 0 anywhere that does not curl up like one. */
+  pressed(o: number): number {
+    const s = this.s, seg = s[o + F.SEG], r = this.track.ribbons[this.index.segRibbon[seg]], e = this.index.segI[seg], a = 3 * e, b = a + 3, T = r.T, U = r.U;
+    const k = ((T[b] - T[a]) * U[a] + (T[b + 1] - T[a + 1]) * U[a + 1] + (T[b + 2] - T[a + 2]) * U[a + 2]) / (r.S[e + 1] - r.S[e]); if (k < TUNE.loopBend) return 0;
+    const v = s[o + 3] * T[a] + s[o + 4] * T[a + 1] + s[o + 5] * T[a + 2]; return v > 4 ? v * v * k : 0;
+  }
+  /** Is the marble within reach of the lip of a ramp, about to leave it or only just gone? */
+  private atLip(o: number): boolean {
+    const s = this.s, seg = s[o + F.SEG], id = this.index.segRibbon[seg]; if (this.prep.lip[id] === 0) return false;
+    const r = this.track.ribbons[id], z = r.n - 1, a = 3 * z, T = r.T, v = s[o + 3] * T[a] + s[o + 4] * T[a + 1] + s[o + 5] * T[a + 2]; if (v < 5 || this.index.segI[seg] < z - 12) return false;
+    const d = (s[o] - r.P[a]) * T[a] + (s[o + 1] - r.P[a + 1]) * T[a + 1] + (s[o + 2] - r.P[a + 2]) * T[a + 2]; return d > -v * TUNE.tapLate - 0.3 && d < v * TUNE.tapLate + 0.3;
+  }
+  /** Touching down after some time in the air, at (vx,vy,vz) on a surface facing (nx,ny,nz): what a well-timed hop would make of it. */
+  private landed(i: number, o: number, vx: number, vy: number, vz: number, nx: number, ny: number, nz: number) {
+    const s = this.s, vn = vx * nx + vy * ny + vz * nz, along = Math.max(0, vx * vx + vy * vy + vz * vz - vn * vn), own = 2.6 * TUNE.gravity * this.kind[i].fall * this.hopUp; // what the hop itself put in does not pay
+    s[o + F.LAND] = TUNE.tapLate; const px = s[o + 3], py = s[o + 4], pz = s[o + 5], pn = px * nx + py * ny + pz * nz, now = sqrt(Math.max(0, px * px + py * py + pz * pz - pn * pn));
+    s[o + F.KEEP] = Math.max(0, Math.min(sqrt(along) + TUNE.keepMost, sqrt(along + TUNE.keepDrop * Math.max(0, vn * vn - own))) - now);
+    if (Math.abs(s[o + F.TAP]) <= TUNE.tapEarly) s[o + F.HOP] = 0; else if (s[o + F.TAP] < 0) s[o + F.TAP] = 0; // pressed too soon, that is over
+  }
+  /** Straight off the surface. Off steep walls and ceilings only while a loop presses the marble on to them, and then half as hard: enough to come away from its side. */
   private hop(i: number, o: number) {
-    const s = this.s, f = this.facing(o), nx = f[0], ny = f[1], nz = f[2], G = TUNE.gravity * this.kind[i].fall, v = sqrt(2 * G * this.hopUp); if (ny < 0.4 || v === 0) return;
-    const d = v - (s[o + 3] * nx + s[o + 4] * ny + s[o + 5] * nz); s[o + F.HOP] = Math.max(TUNE.hopEvery, (2 * v) / G + 0.1); if (d <= 0) return;
-    s[o + 3] += nx * d; s[o + 4] += ny * d; s[o + 5] += nz * d; this.ev('hop', i, -1, v);
+    const s = this.s, f = this.facing(o), nx = f[0], ny = f[1], nz = f[2], G = TUNE.gravity * this.kind[i].fall, loop = ny < 0.4; let v = sqrt(2 * G * this.hopUp) * (loop ? 0.5 : 1); if (v === 0 || (loop && this.pressed(o) < TUNE.gravity)) return;
+    const land = s[o + F.LAND] > 0 && Math.abs(s[o + F.TAP]) <= TUNE.tapEarly + TUNE.tapLate, lip = this.atLip(o); if (land || lip) this.carry(i, o, land ? s[o + F.KEEP] : 0, lip); s[o + F.LAND] = s[o + F.KEEP] = 0; if (lip) v *= TUNE.lipHop;
+    let d = v - (s[o + 3] * nx + s[o + 4] * ny + s[o + 5] * nz); if (loop) d = v; // it follows the curve, so there is nothing to make up for
+    s[o + F.HOP] = Math.max(TUNE.hopEvery, (2 * v) / G + 0.1); if (d <= 0) return;
+    s[o + 3] += nx * d; s[o + 4] += ny * d; s[o + 5] += nz * d; this.ev('hop', i, land || lip ? -2 : -1, v); // j = -2: well timed
+  }
+  /** A well-timed hop: so much of the speed along the surface `face` is given back, and more of it off a lip. Rolling at that speed, or the ground would take it again. */
+  private carry(i: number, o: number, keep: number, lip: boolean) {
+    const s = this.s, [nx, ny, nz] = this.face, R = this.rad[i], v = s[o + 3] * nx + s[o + 4] * ny + s[o + 5] * nz, x = s[o + 3] - nx * v, y = s[o + 4] - ny * v, z = s[o + 5] - nz * v, l = sqrt(x * x + y * y + z * z); if (l < 1) return;
+    const to = l + keep, m = Math.max(0, Math.min(TUNE.maxSpeed, lip ? Math.min(to * TUNE.lipSpeed, to + TUNE.lipMost) : to) - l) / l;
+    s[o + 3] += x * m; s[o + 4] += y * m; s[o + 5] += z * m; const w = (1 + m) / R; s[o + 6] = (ny * z - nz * y) * w; s[o + 7] = (nz * x - nx * z) * w; s[o + 8] = (nx * y - ny * x) * w;
   }
   /**
    * A shove to one side (1 right, -1 left), along the surface or level when in the air. At a crawl it goes straight sideways; the faster the marble,
@@ -152,17 +180,24 @@ export class World {
     if (inp) {
       const h = sqrt(vx * vx + vz * vz), seg = s[o + F.SEG], r = this.track.ribbons[this.index.segRibbon[seg]], k = 3 * this.index.segI[seg], T = r.T;
       if (inp & IN_RESET && (inp & IN_RESET) !== IN_RESET) {
+        const push = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn, hold = g ? this.pressed(o) : 0;
+        if (hold > 0 || (g && sp > 1.5 && this.facing(o)[1] < 0.2)) { // round a loop or upside down: along the surface, whichever way up that is, and with more bite the harder the marble is pressed on
+          const n = this.facing(o), f = (Math.abs(push) < TUNE.loopMost * hold ? Math.sign(push) * Math.min(TUNE.loopMost * hold, Math.abs(push) * (1 + hold * TUNE.loopBite)) : push) * DT / sp;
+          vx += (s[o + 4] * n[2] - s[o + 5] * n[1]) * f; vy += (s[o + 5] * n[0] - s[o + 3] * n[2]) * f; vz += (s[o + 3] * n[1] - s[o + 4] * n[0]) * f;
+        } else {
         // heading: along travel, or along the ribbon when nearly stopped
         let fx = vx / h, fz = vz / h; if (h <= 1.5) { const l = sqrt(T[k] * T[k] + T[k + 2] * T[k + 2]) || 1; fx = T[k] / l; fz = T[k + 2] / l; }
-        const d = ((inp & IN_RIGHT ? 1 : 0) - (inp & IN_LEFT ? 1 : 0)) * (1 - (inp >> IN_EASE) / EASE_STEPS) * this.steer * size.turn * (g ? 1 : TUNE.airSteer) * DT;
+        const d = push * (g ? 1 : TUNE.airSteer) * DT;
         vx -= fz * d; vz += fx * d; // right = T x up
+        }
       }
       if ((inp & IN_DASH) === IN_BRAKE && g && sp > 0.5) { const m = 1 - (TUNE.brake * DT) / sp; vx *= m; vy *= m; vz *= m; }
       if (inp & IN_BOOST && g && s[o + F.BOOST] > 0 && sp < TUNE.boostMaxSpeed) { const a = TUNE.boost * size.go * DT; vx += T[k] * a; vy += T[k + 1] * a; vz += T[k + 2] * a; s[o + F.BOOST] -= DT * 0.75; }
     }
     s[o + 3] = vx; s[o + 4] = vy; s[o + 5] = vz;
+    const tap = s[o + F.TAP]; s[o + F.TAP] = inp & IN_HOP ? Math.min(1, Math.max(0, tap) + DT) : tap === 0 || tap < -TUNE.tapEarly - TUNE.tapLate ? 0 : -Math.abs(tap) - DT; if (s[o + F.LAND] > 0) { s[o + F.LAND] = Math.max(0, s[o + F.LAND] - DT); if (s[o + F.LAND] === 0) s[o + F.KEEP] = 0; }
     if (s[o + F.HOP] > 0) s[o + F.HOP] = Math.max(inp & IN_HOP ? DT : 0, s[o + F.HOP] - DT);
-    else if (inp & IN_HOP && g && st === STATUS.RACING) this.hop(i, o);
+    else if ((inp & IN_HOP || (tap < 0 && s[o + F.LAND] > 0)) && st === STATUS.RACING && (g || s[o + F.LAND] > 0 || (s[o + F.AIR] < TUNE.tapLate && this.atLip(o)))) this.hop(i, o);
     const side = (inp & IN_RESET) === IN_RIGHT ? 1 : (inp & IN_RESET) === IN_LEFT ? -1 : 0, dash = (inp & IN_DASH) === IN_DASH;
     if (s[o + F.DASH] > 0) s[o + F.DASH] = Math.max(dash ? DT : 0, s[o + F.DASH] - DT);
     else if (dash && side !== 0 && this.recharge > 0 && (st === STATUS.RACING || st === STATUS.FALLING)) this.dash(i, o, side, g);
@@ -371,10 +406,11 @@ export class World {
           // A marble following a curve gets a little normal speed each tick just because the tick is finite. Turn that part of the
           // velocity instead of throwing it away or bouncing on it, or every loop and gutter wall would act as a brake.
           const bend = -vn - Math.max(0, TUNE.gravity * ay * DT), roll = air < 0.03 && vn < 0 && bend * bend < 0.015 * vt2;
+          const bx = s[o + 3], by = s[o + 4], bz = s[o + 5];
           const hit = gap < Rm ? this.contact(i, ax, ay, az, (Rm - gap) * l, roll ? 0 : TUNE.restitution, TUNE.friction) : 0;
           if (roll && bend > 0 && gap < Rm) { const m = sqrt(1 + (bend * bend) / vt2); s[o + 3] *= m; s[o + 4] *= m; s[o + 5] *= m; }
           touch = 1; this.touched(i, ax, ay, az);
-          if (!this.grounded[i]) { this.grounded[i] = 1; if (hit > 3 && air > 0.05) this.ev('land', i, -1, hit); }
+          if (!this.grounded[i]) { this.grounded[i] = 1; if (hit > 3 && air > 0.05) this.ev('land', i, -1, hit); if (hit > 0 && air > 0.15) this.landed(i, o, bx, by, bz, ax, ay, az); }
           this.arrive(i, g, w * r.prog[e] + u * r.prog[e + 1], air);
           // spin about the contact normal does no rolling; let it die down instead of building up through long turns
           const wn = (s[o + 6] * ax + s[o + 7] * ay + s[o + 8] * az) * TUNE.pivotDamp * DT; s[o + 6] -= ax * wn; s[o + 7] -= ay * wn; s[o + 8] -= az * wn;
@@ -593,5 +629,9 @@ function prepare(track: Track, ix: TrackIndex): Prep {
       spot[base + i] = ix.base[rr.id] + Math.min(rr.n - 2, k);
     }
   }
-  return { dP, spot, finish: Float64Array.from(finish), finishSeg: Int32Array.from(finishSeg), obs, obsCells, pads, traps, ground: groundHeight(track, track.theme) };
+  const lip = Uint8Array.from(track.ribbons, (r) => { // does any road go on from its end? Hoops, forks and joins start or run past close to it
+    const z = 3 * (r.n - 1), x = r.P[z], y = r.P[z + 1], h = r.P[z + 2]; if (r.prog[r.n - 1] >= track.length) return 0;
+    return track.ribbons.some((q) => { if (q !== r) for (let a = 0; a < 3 * q.n; a += 3) if (Math.abs(q.P[a] - x) < 2 && Math.abs(q.P[a + 1] - y) < 2 && Math.abs(q.P[a + 2] - h) < 2) return true; return false; }) ? 0 : 1;
+  });
+  return { dP, lip, spot, finish: Float64Array.from(finish), finishSeg: Int32Array.from(finishSeg), obs, obsCells, pads, traps, ground: groundHeight(track, track.theme) };
 }

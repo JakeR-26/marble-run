@@ -277,6 +277,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 }
 /* phones, sideways */
 @media (max-height:500px) and (min-width:560px){
+  .lobby .foot .btn.big{padding-inline:.7rem;font-size:1.45rem}
 html{font-size:16px}
 .menu{grid-template-columns:22rem 1fr;grid-template-rows:auto;align-content:center}
 .menu .field{width:27rem;clip-path:polygon(0 0,100% 0,90% 100%,0 100%)}

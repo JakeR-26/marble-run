@@ -83,7 +83,7 @@ export function createUI(root: HTMLElement, hooks: UIHooks): UI {
     showLobby() { ui.setConnecting(null); go('lobby'); },
     showRace() { ui.setConnecting(null); go('race'); },
     showResults() { ui.setConnecting(null); go('results'); },
-    refresh() { if (screen === 'lobby') L.sync(); else if (screen === 'results') R.sync(); else if (screen === 'race') H.identity(); },
+    refresh() { if (screen === 'lobby') L.sync(); else if (screen === 'results') R.sync(); else if (screen === 'race') H.identity(); else if (screen === 'replay') A.sync(); },
     sync() {
       const s = hooks.session(); if (!s) return; const p = s.state.phase, want = p === 'lobby' ? 'lobby' : p === 'results' ? (hooks.replay() ? 'replay' : 'results') : 'race'; if (want === 'results' && screen !== 'results') pay();
       if (want === screen || (screen === 'customise' && want === 'lobby')) ui.refresh(); else if (want === 'lobby') ui.showLobby(); else if (want === 'results') ui.showResults(); else if (want === 'replay') { ui.setConnecting(null); go('replay'); } else { ui.showRace(); verdict(); }

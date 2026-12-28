@@ -11,7 +11,7 @@ import type { TrackCard } from '../track/tracks/catalog.ts';
  * Rare things are JSON on the reliable channel; inputs and snapshots are binary on the unreliable one.
  * Every parser returns null (or false) for anything malformed and never throws.
  */
-export const GAME_PROTOCOL = 13;
+export const GAME_PROTOCOL = 14;
 export const M_HELLO = 1, M_PROFILE = 2, M_INPUT = 3, M_EMOTE = 4, M_ALIVE = 5, M_VOTE = 6, M_RATE = 7; // client -> host
 export const M_WELCOME = 20, M_ROOM = 21, M_SNAP = 22, M_EMOTED = 23, M_PINGS = 24, M_REFUSED = 25, M_RATED = 26; // host -> client
 
@@ -89,13 +89,15 @@ export const AWARDS = ['falls', 'shortcut', 'photo', 'margin', 'clean', 'knocks'
 export interface Award { kind: (typeof AWARDS)[number]; slot: number; name: string; value: number; race: number }
 export interface Winner { slot: number; name: string }
 /** What session.state also carries: the winner of every race so far, and after the last race a few awards. */
-/** The shortcut worth seeing again after a race. */
-export interface Cut { slot: number; name: string; metres: number }
+/** A shortcut worth seeing again after a race. from, at: ms on the race clock when it first and last landed; several in one go count as one. */
+export interface Cut { slot: number; name: string; metres: number; from: number; at: number }
+/** How many of them are shown, and how soon (ms) the next one must follow to be part of the same. */
+export const REPLAYS = 3, CHAIN = 2500;
 /** From this many metres skipped a shortcut is big enough for a replay. */
 export const bigCut = (length: number) => Math.max(70, length * 0.05);
 /** Seconds of looking over the course before the marbles are shown on the grid: down it from gate to finish, then home. */
 export const PREVIEW = 10;
-export interface MatchState extends RoomState { /** of the race just run, or null */ cut: Cut | null; won: Winner[]; awards: Award[]; /** for every race so far: slot -> place, negative if it did not get home, 0 if it was not in it */ places: number[][] }
+export interface MatchState extends RoomState { /** the biggest of this race by people, best first */ skips: Cut[]; won: Winner[]; awards: Award[]; /** for every race so far: slot -> place, negative if it did not get home, 0 if it was not in it */ places: number[][] }
 export const matchOf = (s: RoomState): Pick<MatchState, 'won' | 'awards' | 'places'> => { const m = s as Partial<MatchState>; return { won: m.won ?? [], awards: m.awards ?? [], places: m.places ?? [] }; };
 
 export const PHASES: readonly Phase[] = ['lobby', 'countdown', 'race', 'results'];
@@ -154,8 +156,8 @@ export function unpackRoom(d: Uint8Array, code: string): { state: MatchState; ra
   const rounds = voting ? int(v.rounds, 1, MAX_RACES, 1) : playlist.length, round = int(v.round, 1, rounds, 1), won: Winner[] = [], awards: Award[] = [];
   for (const w of list(v.won, MAX_RACES)) won.push({ slot: slot(w.slot), name: sanitizeName(w.name) });
   for (const a of list(v.awards, 6)) if (slot(a.slot) >= 0 && AWARDS.includes(a.kind as Award['kind'])) awards.push({ kind: a.kind as Award['kind'], slot: slot(a.slot), name: sanitizeName(a.name), value: int(a.value, 0, 1e6, 0), race: int(a.race, 0, rounds, 0) });
-  const c = v.cut as Record<string, unknown> | null, cut: Cut | null = c && typeof c === 'object' ? { slot: int(c.slot, 0, MAX_PLAYERS - 1, 0), name: sanitizeName(c.name), metres: int(c.metres, 0, 1e5, 0) } : null;
-  const state: MatchState = { cut, phase: v.phase as Phase, code, playlist, voting, ballot, votes, drawn: int(v.drawn, -1, ballot.length - 1, -1), knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), hop: unit(v.hop), dash: unit(v.dash), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
+  const skips: Cut[] = (Array.isArray(v.skips) ? v.skips.slice(0, REPLAYS) : []).filter((c) => c && typeof c === 'object').map((c: Record<string, unknown>) => ({ slot: int(c.slot, 0, MAX_PLAYERS - 1, 0), name: sanitizeName(c.name), metres: int(c.metres, 0, 1e5, 0), from: int(c.from, 0, 1e7, 0), at: int(c.at, 0, 1e7, 0) }));
+  const state: MatchState = { skips, phase: v.phase as Phase, code, playlist, voting, ballot, votes, drawn: int(v.drawn, -1, ballot.length - 1, -1), knockout: v.knockout === true, out: Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(v.out) ? int(v.out[i], 0, 99, 0) : 0)), cuts: int(v.cuts, 0, 2, 0), trackId: playlist[round - 1] ?? '', bots: int(v.bots, 0, MAX_PLAYERS, 0), steer: unit(v.steer), hop: unit(v.hop), dash: unit(v.dash), rounds, round, players, results, won, awards, places: (Array.isArray(v.places) ? v.places.slice(0, MAX_RACES) : []).map((r) => Array.from({ length: MAX_PLAYERS }, (_, i) => (Array.isArray(r) ? int(r[i], -MAX_PLAYERS, MAX_PLAYERS, 0) : 0))) };
   let race: RaceInfo | null = null;
   const q = v.race as Record<string, unknown> | null;
   if (state.phase !== 'lobby') {
@@ -192,20 +194,20 @@ export const inputBits = (d: Uint8Array, back: number): number => d[7 + back] & 
  * Ranges: positions +-8191 m, progress +-16383 m, 65534 segments, speeds +-128 m/s (the sim stops at 48): roomy for 4500 m courses.
  * Fixed part of a marble, then one flag bit per "usually zero" field, then the non-zero ones.
  */
-type Codec = { off: number; kind: 'pos' | 'vel' | 'spin' | 'prog' | 'seg' | 'byte' | 'timer' | 'exact' | 'f32' };
+type Codec = { off: number; kind: 'pos' | 'vel' | 'spin' | 'prog' | 'seg' | 'byte' | 'timer' | 'signed' | 'exact' | 'f32' };
 const FIXED: Codec[] = [], SPARSE: Codec[] = [];
 // 'exact': rounding would move the respawn by a tick, which is a visible jump. All three are 0 while rolling.
-const KIND: Record<string, Codec['kind']> = { X: 'pos', Y: 'pos', Z: 'pos', VX: 'vel', VY: 'vel', VZ: 'vel', WX: 'spin', WY: 'spin', WZ: 'spin', PROG: 'prog', SAFE: 'seg', SEG: 'seg', HIGH: 'prog', AIR: 'exact', LOST: 'exact', BOOST: 'timer', GHOST: 'timer', AGAIN: 'exact', DASH: 'timer', STUCK: 'exact', STALL: 'timer', FINISH: 'f32', FALLS: 'byte' };
+const KIND: Record<string, Codec['kind']> = { X: 'pos', Y: 'pos', Z: 'pos', VX: 'vel', VY: 'vel', VZ: 'vel', WX: 'spin', WY: 'spin', WZ: 'spin', PROG: 'prog', SAFE: 'seg', SEG: 'seg', HIGH: 'prog', AIR: 'exact', LOST: 'exact', BOOST: 'timer', GHOST: 'timer', AGAIN: 'exact', DASH: 'timer', TAP: 'signed', LAND: 'timer', KEEP: 'timer', STUCK: 'exact', STALL: 'timer', FINISH: 'f32', FALLS: 'byte' };
 {
   const named = new Set<number>();
   for (const [name, off] of Object.entries(F) as [string, number][]) {
     named.add(off); if (off === F.STATUS) continue;
-    const kind = KIND[name] ?? 'f32'; (kind === 'timer' || kind === 'exact' || kind === 'f32' || kind === 'byte' ? SPARSE : FIXED).push({ off, kind });
+    const kind = KIND[name] ?? 'f32'; (kind === 'timer' || kind === 'signed' || kind === 'exact' || kind === 'f32' || kind === 'byte' ? SPARSE : FIXED).push({ off, kind });
   }
   for (let off = 0; off < STRIDE; off++) if (!named.has(off)) SPARSE.push({ off, kind: 'f32' }); // vectors: F.NX with NY, NZ implied
 }
 const FLAG_BYTES = Math.ceil(SPARSE.length / 8);
-const SIZE = { pos: 3, vel: 2, spin: 2, prog: 3, seg: 2, byte: 1, timer: 2, exact: 8, f32: 4 } as const;
+const SIZE = { pos: 3, vel: 2, spin: 2, prog: 3, seg: 2, byte: 1, timer: 2, signed: 2, exact: 8, f32: 4 } as const;
 const HEAD = 14 + MAX_PLAYERS + MAX_PLAYERS;
 const FIXED_BYTES = 1 + FLAG_BYTES + FIXED.reduce((a, c) => a + SIZE[c.kind], 0);
 export const SNAP_MAX = HEAD + MAX_PLAYERS * (FIXED_BYTES + SPARSE.reduce((a, c) => a + SIZE[c.kind], 0));
@@ -234,6 +236,7 @@ export function packSnapshot(n: Snapshot): Uint8Array {
       else { out.setInt16(p, clampInt(v * (c.kind === 'vel' ? Q.vel : Q.spin), 32767)); p += 2; } }
     for (let k = 0; k < SPARSE.length; k++) { const c = SPARSE[k], v = s[o + c.off]; if (v === 0) continue; outBuf[flags + (k >> 3)] |= 1 << (k & 7);
       if (c.kind === 'timer') { out.setUint16(p, Math.max(1, Math.min(65535, Math.round(v * Q.timer)))); p += 2; }
+      else if (c.kind === 'signed') { out.setInt16(p, Math.round(v * Q.timer)); p += 2; }
       else if (c.kind === 'byte') outBuf[p++] = Math.max(0, Math.min(255, v)); else if (c.kind === 'exact') { out.setFloat64(p, v); p += 8; } else { out.setFloat32(p, v); p += 4; } }
   }
   return outBuf.subarray(0, p);
@@ -258,7 +261,7 @@ export function unpackSnapshot(d: Uint8Array, n: Snapshot, raceId: number, mask:
     }
     if (s[o + F.SAFE] < 0) return false;
     for (let k = 0; k < SPARSE.length; k++) { if (!(d[flags + (k >> 3)] & (1 << (k & 7)))) continue; const c = SPARSE[k], z = SIZE[c.kind]; if (p + z > d.length) return false;
-      if (c.kind === 'timer') s[o + c.off] = v.getUint16(p) / Q.timer; else if (c.kind === 'byte') s[o + c.off] = d[p]; else { const x = c.kind === 'exact' ? v.getFloat64(p) : v.getFloat32(p); if (!Number.isFinite(x)) return false; s[o + c.off] = x; }
+      if (c.kind === 'timer') s[o + c.off] = v.getUint16(p) / Q.timer; else if (c.kind === 'signed') s[o + c.off] = v.getInt16(p) / Q.timer; else if (c.kind === 'byte') s[o + c.off] = d[p]; else { const x = c.kind === 'exact' ? v.getFloat64(p) : v.getFloat32(p); if (!Number.isFinite(x)) return false; s[o + c.off] = x; }
       p += z; }
   }
   return p === d.length;
