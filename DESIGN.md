@@ -53,6 +53,7 @@ Game title: MARBLE RUN.
 - Timed hops (event `hop` with j = -2: gold sparks, a whoosh): pressed from `tapEarly` before to `tapLate` after touching down, a hop gives back the speed the landing cost and part of the energy of a big drop, but never what an earlier hop put in, so hopping along the flat gains nothing. Within `tapLate` of a lip (a ribbon that ends in mid-air), before or just after, it adds speed and height. A tap is remembered (`F.TAP`), holding the key is not a tap.
 - Dash: `IN_DASH` (boost and brake at once, so the UI must never send both as steering) plus a direction, one per press, on the ground or in the air. Keys Q and E send the direction with it; on touch the Dash button uses the stick. The push is `dash` in `SIZES`, turned further forwards the faster the marble already goes (`dashTurn`). On the ground the sideways part is handed back afterwards by `grip()`; in the air it is kept. Hitting a marble during a dash adds `dashKick`, shared out by weight. The recharge is counted in `F.DASH`.
 - Host sliders (`setFeel`): `steer`, `hop` and `dash`, 0..1 with 0.5 as the normal feel, frozen into `RaceInfo` at the start of a race. `hopHeight()` runs from no hop to 1.8 m, `rechargeTime()` from no dashing at 0 to one second at 1.
+- Speedometer: `speed()` in `src/ui/hud.ts`, the speed of the marble the camera follows, falling included, in miles an hour (1 unit = 1 m). A dial on large screens, a small plate on phones.
 - Bots dash into a neighbour or out of a bad bend, never towards an open edge.
 
 ## Voting and knockout

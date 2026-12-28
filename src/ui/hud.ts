@@ -38,13 +38,19 @@ const CSS = `
 .flash.finish b{display:block;font-size:6rem;line-height:.95}.flash.finish b sup{font-size:.4em;vertical-align:1.15em;line-height:0}.flash.finish em{display:block;font-style:normal;font-size:2.2rem;line-height:1.1}
 .tow{left:50%;bottom:4.7rem;transform:translateX(-50%);background:#fff;color:var(--ink);border-radius:.7rem;padding:.35rem .9rem .3rem;font:400 1.1rem/1.2 MRDisplay,sans-serif;box-shadow:0 .25rem 0 #8fe6f5}
 .dash{left:1.2rem;bottom:1.2rem;background:#fff;color:var(--ink);border-radius:.8rem;padding:.4rem .6rem .5rem;font:400 1.1rem/1 MRDisplay,sans-serif;opacity:.75}.dash[hidden]{display:none}.dash>div:first-child{display:flex;align-items:center;gap:.5rem}.dash .fuel{margin-top:.35rem}.dash.full{opacity:1;background:var(--yel)}
+.speedo{right:5.6rem;bottom:1.2rem;width:8rem;height:5.4rem;background:var(--ink);color:#fff;border-radius:1rem;text-align:center;font:400 1.9rem/1 MRDisplay,"Arial Black",sans-serif;contain:strict}.speedo[hidden]{display:none}
+.speedo svg{position:absolute;left:.5rem;top:.5rem;width:7rem;height:3.9rem}.speedo svg path{fill:none;stroke-width:9}.speedo em{position:absolute;left:3.85rem;top:.95rem;width:.3rem;height:3.05rem;border-radius:.15rem;background:linear-gradient(#fff 1.05rem,transparent 0);transform-origin:50% 100%;transform:rotate(-90deg)}
+.speedo b{position:absolute;left:0;right:0;bottom:1.25rem;font-weight:400}.speedo small{position:absolute;left:0;right:0;bottom:.4rem;font:600 .8rem/1 MRBody,sans-serif}.touch .speedo{right:1.2rem;bottom:13.4rem}
 .tags{inset:0;overflow:hidden}.tags b{position:absolute;left:0;top:0;color:#fff;font-size:.82rem;line-height:1;white-space:nowrap;opacity:.88;-webkit-text-stroke:.2rem #16204a;paint-order:stroke fill}
 .tags .you{font-size:1.25rem;color:var(--yel);opacity:1}
 @media (max-width:760px){.touch .tow{bottom:13rem!important}.gaps{position:absolute;left:0;top:7.35rem;margin:0;width:8.9rem;font-size:.8rem}.tl .watch{margin-top:7.4rem}.feed{top:8.05rem;right:.7rem}.feed div{max-width:56vw;font-size:.82rem;padding:.3rem .55rem}.feed div:nth-last-child(n+3){display:none}
-.mr .touch .shouts{top:14rem}.flash{top:12.6rem;width:max-content}.flash.finish b{font-size:4.6rem}.flash.finish em{font-size:1.7rem}.flash small{font-size:.95rem}.tow{bottom:8.6rem;font-size:1rem;white-space:nowrap}.tags b{font-size:.75rem}}
-@media (max-height:500px) and (min-width:560px){.flash{top:5rem}.gaps{width:8.4rem;font-size:.78rem;margin-top:.6rem;padding:.2rem .5rem}.feed{top:5.1rem;right:.7rem}.feed div{font-size:.82rem;max-width:16rem;padding:.25rem .6rem}.feed div:nth-last-child(n+3){display:none}.tow{bottom:.8rem}.flash.finish b{font-size:4rem}.flash.finish em{font-size:1.5rem}.flash small{font-size:.9rem}}
+.mr .touch .shouts{top:14rem}.flash{top:12.6rem;width:max-content}.flash.finish b{font-size:4.6rem}.flash.finish em{font-size:1.7rem}.flash small{font-size:.95rem}.tow{bottom:8.6rem;font-size:1rem;white-space:nowrap}.tags b{font-size:.75rem}.mr .hud .speedo{left:.7rem;right:auto;top:15.4rem;bottom:auto;width:5.9rem;height:1.9rem;border-radius:.6rem;font-size:1.15rem}.speedo svg,.speedo em{display:none}.speedo b{left:.55rem;right:2.75rem;bottom:.35rem;text-align:right}.speedo small{left:auto;right:.55rem;bottom:.5rem}}
+@media (max-height:500px) and (min-width:560px){.flash{top:5rem}.gaps{width:8.4rem;font-size:.78rem;margin-top:.6rem;padding:.2rem .5rem}.feed{top:5.1rem;right:.7rem}.feed div{font-size:.82rem;max-width:16rem;padding:.25rem .6rem}.feed div:nth-last-child(n+3){display:none}.tow{bottom:.8rem}.flash.finish b{font-size:4rem}.flash.finish em{font-size:1.5rem}.flash small{font-size:.9rem}.mr .hud .speedo{right:15rem;top:3.4rem;bottom:auto;width:5.9rem;height:1.9rem;border-radius:.6rem;font-size:1.15rem}.speedo svg,.speedo em{display:none}.speedo b{left:.55rem;right:2.75rem;bottom:.35rem;text-align:right}.speedo small{left:auto;right:.55rem;bottom:.5rem}}
 @media (prefers-reduced-motion:reduce){.mr .hud .flash,.plate b,.plate sup{animation:none!important}}
 `;
+/** Metres a second to miles an hour, and where the dial ends. Its bands: cruising, quick, flying. */
+const MPH = 2.237, DIAL = 110, BANDS = [['#7fe39b', 0, 35], ['#ffc61a', 35, 60], ['#ff6a5f', 60, 110]] as const;
+const arc = (from: number, to: number) => { const p = (v: number) => { const a = Math.PI * (1 - v / DIAL); return (56 + 50 * Math.cos(a)).toFixed(1) + ' ' + (56 - 50 * Math.sin(a)).toFixed(1); }; return `M${p(from)}A50 50 0 0 1 ${p(to)}`; };
 const HOLD: Record<string, number> = { finish: 4500, stretch: 1900, photo: 2200 }, RANK: Record<string, number> = { finish: 9, stretch: 5, knock: 4, shortcut: 4, lead: 3, comeback: 3, fall: 3, air: 1 };
 
 /** Race overlay. frame() runs every animation frame: it compares numbers and only touches the DOM on a change; nothing in it reads layout. */
@@ -67,9 +73,11 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); to(true); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => to(false)); b.addEventListener('contextmenu', (e) => e.preventDefault()); return b; };
   const hop = pad('hop', 'Hop', IN_HOP), back = pad('back', 'Reset', IN_RESET), lunge = pad('lunge', 'Dash', IN_DASH);
   const dashBar = h('i'), dash = h('div.dash', { attr: { 'aria-hidden': 'true' } }, h('div', null, h('kbd', null, 'Q'), 'Dash', h('kbd', null, 'E')), h('div.fuel', null, dashBar)); let vDash = -1;
+  const mph = document.createTextNode('0'), needle = h('em'), speedo = h('div.speedo', { attr: { 'aria-hidden': 'true' } }, needle, h('b', null, mph), h('small', null, 'mph')); let vMph = -1, vNeedle = -1, pace = 0;
+  speedo.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 112 62">${BANDS.map(([c, a, b]) => `<path d="${arc(a, b)}" stroke="${c}"/>`).join('')}</svg>`);
   const pads = h('div.pads', { hidden: true }, stick.root, back, lunge, hop), touchWords = () => { text(how, ctx.touch ? 'Push up' : 'Hold '); key.hidden = ctx.touch; text(backHow, ctx.touch ? 'Tap Reset' : 'Press '); off.lastElementChild!.lastElementChild!.textContent = ctx.touch ? ' to go back' : ' to reset'; backKey.hidden = ctx.touch; };
   const iName = h('b'), iMeta = h('span'), iBlurb = h('i'), intro = h('div.intro', { hidden: true }, iName, iMeta, iBlurb); let vPre = false;
-  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, dash, hint, warnEl, grid, shoutBtn, pads, intro);
+  const root = h('section.hud', { attr: { 'aria-label': 'Race' } }, h('style', { textContent: CSS }), tagBox, h('div.tl', null, plate, gaps, watch), strip, feed, towEl, h('div.tr', null, clockEl, fpsEl), menuBtn, shouts, big, msg, boost, off, dash, speedo, hint, warnEl, grid, shoutBtn, pads, intro);
 
   // last values shown
   let vPlace = -1, vCount = -1, vTenth = -1, vBoost = -1, vBig: number | null = null, vWatch = -2, vFps = -1, tick = 0, manual = false, n = 0, laneW = 0, flashT = 0, moveT = 0, bigT = 0, lastKind = '', lastAt = 0, started = false, warnApp: string | null = null, vWarn = '';
@@ -131,6 +139,12 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
     const v = d.tow > (vTow === 1 ? 0.15 : 0.4) ? 1 : 0; if (v === vTow || (vTow && now - towT < 500)) return; vTow = v; towT = now;
     towEl.hidden = !v; if (v) { towEl.textContent = 'Slipstream'; towEl.className = 'tow'; }
   }
+  /** Speed of the marble on screen, falling included. The needle moves in steps of two degrees, the number changes a few times a second so that it can be read. */
+  function speed(w: World, who: number) {
+    const off = who < 0; if (speedo.hidden !== off) speedo.hidden = off; if (off) return;
+    pace += (w.speed(who) * MPH - pace) * 0.25; const a = Math.round((Math.min(1, pace / DIAL) * 180 - 90) / 2) * 2; if (a !== vNeedle) { vNeedle = a; needle.style.transform = `rotate(${a}deg)`; }
+    if (tick % 6 === 4) { const v = Math.round(pace); if (v !== vMph) { vMph = v; mph.data = String(v); } }
+  }
   let warnPing: string | null = null;
   function setWarn(ping: string | null) { warnPing = ping; const t = warnApp ?? warnPing ?? ''; if (t === vWarn) return; vWarn = t; warnEl.textContent = t; warnEl.hidden = !t; }
 
@@ -145,7 +159,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
   return {
     root, flash, identity, setBig(v: number | null) { manual = v !== null; setBig(v); }, warn(t: string | null) { warnApp = t; setWarn(warnPing); },
     show() {
-      const s = ctx.hooks.session(); world = s?.world ?? null; track = s?.track ?? null; vPlace = vCount = vTenth = vBoost = vDash = -1; wish = wishN = 0; vBig = null; manual = started = false; tick = 0; feed.textContent = ''; msgRank = msgUntil = vTow = 0; towEl.hidden = gaps.hidden = true; vGrid = false; for (const e of tags) e.hidden = true; big.hidden = msg.hidden = boost.hidden = watch.hidden = grid.hidden = plate.hidden = true; pos.data = '-'; suf.data = of.data = ''; lastKind = '';
+      const s = ctx.hooks.session(); world = s?.world ?? null; track = s?.track ?? null; vPlace = vCount = vTenth = vBoost = vDash = -1; wish = wishN = 0; vBig = null; manual = started = false; tick = pace = 0; feed.textContent = ''; msgRank = msgUntil = vTow = 0; towEl.hidden = gaps.hidden = true; vGrid = false; for (const e of tags) e.hidden = true; big.hidden = msg.hidden = boost.hidden = watch.hidden = grid.hidden = plate.hidden = true; pos.data = '-'; suf.data = of.data = ''; lastKind = '';
       shouts.textContent = ''; pads.hidden = !ctx.touch; touchWords(); root.classList.toggle('touch', ctx.touch); hint.hidden = ctx.touch || !!s && !isActive(s, s.mySlot); plate.className = 'plate'; for (const d of dots) d.style.transform = ''; identity(); measure();
     },
     hide() { stick.reset(); held = 0; send(); clearTimeout(bigT); },
@@ -167,7 +181,7 @@ export function hud(ctx: Ctx, emote: (n: number) => void) {
       if (t >= 1.5 && tick % 8 === 1) // on the grid everybody is first and last
         place(w, racer ? me : Math.max(0, d.watching), fin || !racer, d);
       while (d.calls.length) call(d.calls.shift()!, w, racer ? me : -1);
-      const who = d.watching, rolling = who >= 0 && t > 1.5 && w.s[who * STRIDE + F.STATUS] !== STATUS.FINISHED; if (tick % 15 === 3) gapsTo(d, w, who, rolling); if (t < 0 !== vGrid) { vGrid = t < 0; if (racer) { names[me] = vGrid ? 'You' : cleanName(s.state.players.find((p) => p.slot === me)?.name); tags[me].textContent = names[me]; tags[me].className = vGrid ? 'you' : ''; } } name(d, who >= 0); label(d, performance.now());
+      const who = d.watching, rolling = who >= 0 && t > 1.5 && w.s[who * STRIDE + F.STATUS] !== STATUS.FINISHED; if (tick % 15 === 3) gapsTo(d, w, who, rolling); if (t < 0 !== vGrid) { vGrid = t < 0; if (racer) { names[me] = vGrid ? 'You' : cleanName(s.state.players.find((p) => p.slot === me)?.name); tags[me].textContent = names[me]; tags[me].className = vGrid ? 'you' : ''; } } name(d, who >= 0); label(d, performance.now()); speed(w, who);
       if (tick % 4 === 2 && track && laneW) for (let i = 0; i < w.n && i < MAX_PLAYERS; i++) { const x = Math.round(Math.max(0, Math.min(1, w.s[i * STRIDE + F.PROG] / track.length)) * laneW); if (x !== dx[i]) { dx[i] = x; dots[i].style.transform = `translateX(${x}px)`; } }
       const lost = racer && !fin && w.s[o + F.LOST] > 0.3; if (lost !== vOff) { vOff = lost; off.hidden = !lost; back.classList.toggle('live', lost); }
       const b = st === STATUS.RACING && t > 0 ? Math.ceil((w.s[o + F.BOOST] / TUNE.boostTime) * 12) : 0; // twelve steps is plenty
