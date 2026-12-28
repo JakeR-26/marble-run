@@ -198,7 +198,7 @@ test('solo over the real loopback, and a client over it', () => {
   const net = createLoopback({ manual: true, latency: 30, jitter: 10, loss: 0.02 }), h = createSession(net, { name: 'Me', look: DEFAULT_LOOK, token: 'hosthost' }); h.setPlaylist(['demo']);
   const c = createSession(net.connect(), { name: 'You', look: DEFAULT_LOOK, token: 'clientclient' }); let now = 0, msg = ''; c.onClosed = (m) => (msg = m);
   const run = (n: number, fps = 60) => { for (let i = 0; i < n; i++) { net.advance(1000 / fps); now += 1000 / fps; h.update(now); c.update(now); } };
-  run(60); assert.equal(c.mySlot, 1); h.start(); run(30 * 13, 30); assert.equal(c.state.phase, 'race'); assert.ok(c.raceTime() > 1 && Math.abs(c.raceTime() - h.raceTime()) < 0.3);
+  run(60); assert.equal(c.mySlot, 1); h.start(); run(30 * (P.PREVIEW + 6), 30); assert.equal(c.state.phase, 'race'); assert.ok(c.raceTime() > 1 && Math.abs(c.raceTime() - h.raceTime()) < 0.3);
   const o = new Float32Array(10); c.pose(1, o); assert.ok(Math.abs(Math.hypot(o[3], o[4], o[5], o[6]) - 1) < 1e-5); h.kick(1); run(60); assert.match(msg, /removed/);
 });
 
