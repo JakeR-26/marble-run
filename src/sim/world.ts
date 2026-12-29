@@ -37,7 +37,7 @@ export const steerForce = (x: number) => Math.round(TUNE.steer * 3 * Math.max(0,
  * Small ones turn best, dash and hop furthest (often further than meant), but get shoved about and run out of puff on fast stretches; large ones are the other way round. Drag is what evens out their average finishing times.
  */
 export const SIZES: Record<SizeId, { r: number; m: number; turn: number; dash: number; fall: number; drag: number; go: number }> = {
-  small: { r: 0.42, m: 0.6, turn: 1.3, dash: 9, fall: 0.8, drag: 1.22, go: 1.2 }, medium: { r: MARBLE_R, m: 1, turn: 1, dash: 7.5, fall: 1, drag: 1, go: 1 }, large: { r: 0.6, m: 1.75, turn: 0.75, dash: 6.5, fall: 1.2, drag: 0.65, go: 0.9 },
+  small: { r: 0.42, m: 0.6, turn: 1.3, dash: 9, fall: 0.8, drag: 1.22, go: 1.2 }, medium: { r: MARBLE_R, m: 1, turn: 1, dash: 7.5, fall: 1, drag: 1, go: 1 }, large: { r: 0.6, m: 1.75, turn: 0.75, dash: 6.5, fall: 1.2, drag: 0.715, go: 0.9 },
 };
 export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large'];
 const R_MAX = 0.6;
