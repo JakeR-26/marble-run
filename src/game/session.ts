@@ -20,9 +20,13 @@ export interface SessionOptions {
   vote?: boolean;
   /** The track ratings known here. Default: a fresh set that nobody keeps. */
   ratings?: Ratings;
+  /** The lobby as it was before the host refreshed the page. */
+  setup?: Setup;
   /** Source of randomness for the starting order, bots, looks and the first line-up (tests). */
   rand?: () => number;
 }
+/** What the host has set up, as plain data, to open the same lobby again. May come from another version of the game. */
+export interface Setup { voting?: boolean; rounds?: number; knockout?: boolean; koWish?: number; hand?: string[]; ballot?: string[]; raced?: string[]; bots?: number; steer?: number; hop?: number; dash?: number; banned?: string[] }
 export function createSession(transport: Transport, o: SessionOptions): SessionLike { return transport.isHost ? new HostSession(transport, o) : new ClientSession(transport, o); }
 
 /** Does marble i take part in the current race? Others are parked far away: do not draw, list or follow them. */
@@ -80,7 +84,7 @@ abstract class Base implements SessionLike {
   /** Current race, or null in the lobby. */
   race: RaceInfo | null = null;
   onEvent: (e: SimEvent) => void = () => {}; onChange: () => void = () => {};
-  onEmote: (slot: number, emote: number) => void = () => {}; onClosed: (message: string) => void = () => {};
+  onEmote: (slot: number, emote: number) => void = () => {}; onClosed: (message: string) => void = () => {}; onMismatch: () => void = () => {};
   readonly ratings: Ratings;
   protected readonly net: Transport; protected readonly rand: () => number; protected token: string;
   protected bits = 0; protected last = -1; protected closed = false;
@@ -190,7 +194,7 @@ class Peer {
 /** What a marble has done in this match, for the awards. */
 class Tally { races = 0; falls = 0; missed = 0; knocks = 0; cut = 0; cutRace = 0; }
 
-class HostSession extends Base {
+export class HostSession extends Base {
   /** consecutive seeds give a varied field */
   private botSeed = Math.floor(Math.random() * 1e6);
   readonly isHost = true;
@@ -212,11 +216,22 @@ class HostSession extends Base {
     this.state.players = [{ slot: 0, name: P.sanitizeName(o.name), look: sanitizeLook(o.look), bot: false, host: true, ready: false, points: 0, ping: 0, connected: true }];
     const mix = P.mixTracks(4, this.rand, CATALOG.filter((c) => trackIds().includes(c.id)), ['short', 'medium', 'medium', 'long']); if (mix.length) this.state = { ...this.state, playlist: mix, trackId: mix[0], rounds: mix.length };
     this.hand = this.state.playlist; if (o.vote) this.state = { ...this.state, ...this.poll() };
-    this.fillBots();
+    if (o.setup) this.restore(o.setup);
+    this.fillBots(); if (o.setup) this.state = { ...this.state, ...this.fit({}) };
     net.onMessage = (from, d) => { if (!this.closed && d instanceof Uint8Array && d.length) this.receive(from, d); };
     net.onJoin = (peer) => { if (!this.peers.has(peer)) this.guests.set(peer, 20000); };
     net.onLeave = (peer) => { this.refused.delete(peer); this.guests.delete(peer); this.drop(peer); };
     net.onClosed = (m) => this.end(m);
+  }
+  get setup(): Setup {
+    const s = this.state; return { voting: s.voting, rounds: s.rounds, knockout: s.knockout, koWish: this.koWish, hand: this.hand, ballot: s.phase === 'lobby' ? s.ballot : [], raced: this.raced, bots: s.bots, steer: s.steer, hop: s.hop, dash: s.dash, banned: [...this.banned] };
+  }
+  private restore(u: Setup) {
+    const s = this.state, texts = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []), hand = P.cleanPlaylist(u.hand); if (hand.length) this.hand = hand;
+    this.raced = texts(u.raced).slice(-24); this.banned = new Set(texts(u.banned)); this.koWish = P.int(u.koWish, 1, MAX_RACES, this.koWish);
+    this.state = { ...s, knockout: u.knockout === true, bots: P.int(u.bots, 0, N, s.bots), steer: P.unit(u.steer, s.steer), hop: P.unit(u.hop, s.hop), dash: P.unit(u.dash, s.dash) };
+    const ballot = P.cleanPlaylist(u.ballot);
+    this.state = { ...this.state, ...(u.voting === false ? { voting: false, playlist: this.hand, trackId: this.hand[0], rounds: this.hand.length, ballot: [], votes: NO_VOTES, drawn: -1 } : { ...this.poll(), rounds: P.int(u.rounds, 1, MAX_RACES, s.rounds), ...(ballot.length === P.BALLOT ? { ballot } : {}) }) };
   }
   private hangUp(peer: string) { this.guests.delete(peer); (this.net as Transport & { kick?: (peer: string) => void }).kick?.(peer); }
 
@@ -250,7 +265,7 @@ class HostSession extends Base {
 
   private refuse(peer: string, why: number) { this.net.send(peer, new Uint8Array([P.M_REFUSED, why]), true); this.refused.add(peer); this.guests.set(peer, 2000); }
   private join(id: string, h: P.Hello) {
-    if (h.version !== P.GAME_PROTOCOL || h.tracks !== P.trackKey()) return this.refuse(id, P.R_VERSION);
+    if (h.version !== P.GAME_PROTOCOL || h.tracks !== P.trackKey()) { this.refuse(id, P.R_VERSION); this.onMismatch(); return; }
     if (h.token && this.banned.has(h.token)) return this.refuse(id, P.R_KICKED);
     let slot = h.token ? this.tokens.indexOf(h.token, 1) : -1, back = false;
     if (slot > 0) { // the same player again: after a drop, or a reload that we have not noticed yet

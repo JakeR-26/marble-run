@@ -32,6 +32,7 @@ Game title: MARBLE RUN.
 
 ## Main exports
 - `createTransportHost(): Promise<Transport>`, `createTransportClient(code): Promise<Transport>` from `src/net/index.ts`; `createLoopback()` for tests/solo: a host transport with no peers plus `connect()` returning linked client transports with configurable latency/jitter/loss.
+- `src/game/room.ts` remembers the room of this tab. The code goes in the address (`#CODE`); a refresh leads back to the lobby. The host reopens the same code with a saved secret and the saved lobby settings (`HostSession.setup`); guests keep calling until the host is back, and reload once by themselves if the host has another version. A race under way when the host refreshes is lost.
 - `createSession(transport, {name, look}): SessionLike` from `src/game/session.ts`
 - `createGlRenderer(canvas): Renderer | null` (`src/render/gl.ts`), `createSoftRenderer(canvas): Renderer` (`src/render/soft.ts`)
 - `src/render/math.ts`: `perspective(out,fovy,aspect,near,far)`, `lookAt(out,eye,target,up)`, `mul(out,a,b)`, `compose(out,pos,quat,scale)`, `frustumPlanes(out,viewProj)`; column-major Float32Array(16)

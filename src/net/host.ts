@@ -3,7 +3,7 @@ import { MAX_PLAYERS } from '../types.ts';
 import { makeCode } from './codes.ts';
 import { netConfig } from './config.ts';
 import {
-  BYE_FULL, BYE_KICKED, BYE_LEFT, BYE_VERSION, K_DATA, MAX_RELIABLE, MAX_UNRELIABLE, PROTOCOL, TOKEN_LEN, encode,
+  BYE_AWAY, BYE_FULL, BYE_KICKED, BYE_LEFT, BYE_VERSION, K_DATA, MAX_RELIABLE, MAX_UNRELIABLE, PROTOCOL, TOKEN_LEN, encode,
 } from './frame.ts';
 import { Hooks } from './hooks.ts';
 import type { Carrier } from './link.ts';
@@ -21,6 +21,7 @@ const GIVE_UP_MS = 20_000;
 export class HostTransport extends Hooks implements Transport {
   readonly isHost = true;
   readonly code: string;
+  readonly key: string;
   #peers = new Map<string, { link: Link; token: string }>();
   #waiting = new Set<Link>();
   #signals: Signaller[] = [];
@@ -29,9 +30,10 @@ export class HostTransport extends Hooks implements Transport {
   #lastTick = 0;
   #unwatch: () => void;
 
-  constructor(code: string) {
+  constructor(code: string, key: string) {
     super();
     this.code = code;
+    this.key = key;
     this.#unwatch = watchPage(() => this.#tick(), (h) => { for (const p of this.#peers.values()) p.link.tellHidden(h); }, () => this.#shut(true));
   }
   addSignaller(s: Signaller): void { if (this.#open) this.#signals.push(s); else s.stop(); }
@@ -100,7 +102,7 @@ export class HostTransport extends Hooks implements Transport {
     if (!this.#open) return;
     this.#open = false;
     this.#unwatch();
-    for (const p of this.#peers.values()) p.link.shut(BYE_LEFT, now);
+    for (const p of this.#peers.values()) p.link.shut(now ? BYE_AWAY : BYE_LEFT, now); // after a refresh the host is back in a moment
     for (const l of this.#waiting) l.shut(BYE_LEFT, now);
     this.#peers.clear();
     this.#waiting.clear();
@@ -111,13 +113,18 @@ export class HostTransport extends Hooks implements Transport {
   }
 }
 
-/** Resolves once at least one matchmaking service knows the room; the other keeps trying in the background. */
-export function openRoom(): Promise<HostTransport> {
+const makeKey = (): string => crypto.getRandomValues(new Uint32Array(4)).join('-');
+
+/**
+ * Resolves once at least one matchmaking service knows the room; the other keeps trying in the background.
+ * With `old`, it is that room or none.
+ */
+export function openRoom(old?: { code: string; key: string }): Promise<HostTransport> {
   return new Promise((resolve, reject) => {
     if (typeof RTCPeerConnection === 'undefined') return reject(new Error(MSG.noWebRtc));
     const began = performance.now();
     const attempt = (): void => {
-      const host = new HostTransport(makeCode());
+      const host = new HostTransport(old?.code ?? makeCode(), old?.key ?? makeKey());
       type S = 'wait' | 'up' | 'down';
       let peerjs: S = netConfig.peerjs === false ? 'down' : 'wait';
       let nostr: S = netConfig.nostr === false ? 'down' : 'wait';
@@ -133,11 +140,11 @@ export function openRoom(): Promise<HostTransport> {
         else if (peerjs === 'down' && nostr === 'down') fail();
       };
       const incoming = (c: Carrier): void => host.accept(c);
-      if (peerjs === 'wait') host.addSignaller(hostOnPeerJs(host.code, {
+      if (peerjs === 'wait') host.addSignaller(hostOnPeerJs(host.code, host.key, {
         incoming,
         ready() { peerjs = 'up'; judge(); },
         failed() { if (peerjs === 'wait') { peerjs = 'down'; judge(); } },
-        taken() { settle(() => { host.close(); attempt(); }); }, // someone has this code: pick another
+        taken() { if (!old) settle(() => { host.close(); attempt(); }); }, // someone has this code: pick another. Our own old one is asked for again by itself
       }));
       if (nostr === 'wait') host.addSignaller(hostOnNostr(host.code, {
         incoming,

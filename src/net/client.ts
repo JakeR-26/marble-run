@@ -3,7 +3,7 @@ import { HOST_ID } from '../types.ts';
 import { normalizeCode } from './codes.ts';
 import { netConfig } from './config.ts';
 import {
-  BYE_FULL, BYE_KICKED, BYE_LEFT, BYE_VERSION, K_DATA, MAX_RELIABLE, MAX_UNRELIABLE, PROTOCOL, TOKEN_LEN, encode,
+  BYE_AWAY, BYE_FULL, BYE_KICKED, BYE_LEFT, BYE_VERSION, K_DATA, MAX_RELIABLE, MAX_UNRELIABLE, PROTOCOL, TOKEN_LEN, encode,
 } from './frame.ts';
 import { Hooks } from './hooks.ts';
 import type { Carrier } from './link.ts';
@@ -15,6 +15,7 @@ import { joinOnPeerJs } from './peerjs.ts';
 const ROOM_SEARCH_MS = 6000; // on the fallback, once a relay is reached, before we say there is no such room
 const CONNECT_MS = 20_000; // for a room that answered but does not connect
 const GIVE_UP_MS = 35_000;
+const CALL_AGAIN_MS = 4000; // while waiting for a host to come back
 
 export class ClientTransport extends Hooks implements Transport {
   readonly isHost = false;
@@ -39,7 +40,7 @@ export class ClientTransport extends Hooks implements Transport {
     this.#open = false;
     this.#unwatch();
     this.#stop();
-    this.emitClosed(bye === BYE_KICKED ? MSG.kicked : bye === BYE_LEFT ? MSG.hostLeft : MSG.lost);
+    this.emitClosed(bye === BYE_KICKED ? MSG.kicked : bye === BYE_LEFT ? MSG.hostLeft : bye === BYE_AWAY ? MSG.hostAway : MSG.lost);
   }
   send(to: string | null, data: Uint8Array, reliable: boolean): void {
     if (!this.#open || (to !== null && to !== HOST_ID)) return;
@@ -60,7 +61,8 @@ export class ClientTransport extends Hooks implements Transport {
   }
 }
 
-export function joinRoom(input: string): Promise<ClientTransport> {
+/** With `patience` (ms) a room that is not there is waited for, because its host is probably refreshing the page. */
+export function joinRoom(input: string, patience = 0): Promise<ClientTransport> {
   return new Promise((resolve, reject) => {
     const code = normalizeCode(input);
     if (!code) return reject(new Error(MSG.badCode));
@@ -74,7 +76,7 @@ export function joinRoom(input: string): Promise<ClientTransport> {
     let done = false;
     const links = new Map<Link, Route>();
     interface Route { stop(): void; settle(): void }
-    let viaPeer: Route | null = null, viaNostr: Route | null = null;
+    let viaPeer: (Route & { again(): void }) | null = null, viaNostr: Route | null = null;
     // what we learned, to choose the most helpful message
     let peerSaysNoRoom = false, peerDown = netConfig.peerjs === false, peerBlocked = false;
     let nostrDown = netConfig.nostr === false, nostrSearched = false, nostrReached = false;
@@ -82,7 +84,14 @@ export function joinRoom(input: string): Promise<ClientTransport> {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const after = (ms: number, f: () => void): void => { timers.add(setTimeout(f, ms)); };
     const helloTimer = setInterval(() => { for (const l of links.keys()) if (l.isOpen) l.sendHello(hello); }, 250);
-    const finish = (): void => { done = true; clearInterval(helloTimer); for (const t of timers) clearTimeout(t); };
+    const answered = new WeakSet<Link>();
+    // What we sent may have reached the page that was just closed, so an old call is no use: make a new one.
+    const callTimer = patience ? setInterval(() => {
+      let waiting = false;
+      for (const [l, r] of links) if (r === viaPeer) { if (answered.has(l)) waiting = true; else { links.delete(l); l.shut(BYE_LEFT); } }
+      if (!waiting) viaPeer?.again();
+    }, CALL_AGAIN_MS) : undefined;
+    const finish = (): void => { done = true; clearInterval(helloTimer); clearInterval(callTimer); for (const t of timers) clearTimeout(t); };
     const fail = (message: string): void => {
       if (done) return;
       finish();
@@ -93,7 +102,7 @@ export function joinRoom(input: string): Promise<ClientTransport> {
     const verdict = (): void => {
       if (done) return;
       if (peerBlocked) return fail(MSG.blocked);
-      if (!(peerDown || peerSaysNoRoom) || !(nostrDown || nostrSearched)) return;
+      if (!(peerDown || (peerSaysNoRoom && !patience)) || !(nostrDown || nostrSearched)) return;
       fail(peerSaysNoRoom || nostrSearched ? MSG.noRoom : MSG.unreachable);
     };
 
@@ -145,7 +154,9 @@ export function joinRoom(input: string): Promise<ClientTransport> {
           const pc = c.pc;
           // An answer proves the room exists; not connecting after that is the network's fault, whichever service we use.
           pc.addEventListener('signalingstatechange', () => {
-            if (pc.signalingState === 'stable' && pc.remoteDescription) after(CONNECT_MS, () => { peerBlocked = true; verdict(); });
+            if (pc.signalingState !== 'stable' || !pc.remoteDescription) return;
+            for (const l of links.keys()) if (l.pc === pc) answered.add(l);
+            after(CONNECT_MS, () => { peerBlocked = true; verdict(); });
           });
           addLink(c, () => viaPeer);
         },
@@ -157,7 +168,7 @@ export function joinRoom(input: string): Promise<ClientTransport> {
     } else startFallback();
     // A server hiccup after the host has answered does not matter: the browsers are already talking.
     const viaPeerAnswered = (): boolean => { for (const [l, r] of links) if (r === viaPeer && l.isOpen) return true; return false; };
-    after(GIVE_UP_MS, () => fail(peerSaysNoRoom || nostrReached ? MSG.noRoom : MSG.unreachable));
+    after(patience || GIVE_UP_MS, () => fail(peerSaysNoRoom || nostrReached ? MSG.noRoom : MSG.unreachable));
     verdict();
   });
 }

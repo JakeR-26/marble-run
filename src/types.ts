@@ -215,6 +215,8 @@ export interface SessionLike {
   onEvent: (e: SimEvent) => void;
   onChange: () => void;
   onEmote: (slot: number, emote: number) => void; // 0..7
+  /** Host: somebody with another version of the game was turned away. */
+  onMismatch: () => void;
   /** The session is over; message is for the player. */
   onClosed: (message: string) => void;
   setName(name: string): void; setLook(look: MarbleLook): void; setReady(r: boolean): void; emote(n: number): void; /** For a track of the ballot. Can be changed until the race starts. */ vote(track: string): void; /** One to five stars. Can be changed at any time. */ rate(track: string, stars: number): void;

@@ -13,8 +13,10 @@ import { Sound } from '../audio/sound.ts';
 import { createLoopback, createTransportClient, createTransportHost } from '../net/index.ts';
 import { createUI } from '../ui/index.ts';
 import type { UIHooks } from '../ui/index.ts';
+import { hashCode } from '../ui/menu.ts';
+import { MSG } from '../net/messages.ts';
 import { cleanName } from '../ui/store.ts';
-import { createSession, indexOf, isActive, nextTrackId } from './session.ts';
+import { HostSession, createSession, indexOf, isActive, nextTrackId } from './session.ts';
 import type { MatchState } from './protocol.ts';
 import { Drama } from './drama.ts';
 import type { Callout } from './drama.ts';
@@ -23,6 +25,8 @@ import { startTicker } from './ticker.ts';
 import type { RaceView } from '../ui/hud.ts';
 import { View } from './view.ts';
 import { PREVIEW } from './protocol.ts';
+import { claim, dropStay, keepStay, readStay, showInAddress, unclaim } from './room.ts';
+import type { Stay } from './room.ts';
 import { Recorder, Replay } from './replay.ts';
 import type { Clip } from './replay.ts';
 
@@ -33,6 +37,8 @@ export function pressed(keys: number): number {
   const d = keys & 1536; if (d === 512 || d === 1024) b = (b & ~IN_RESET) | IN_DASH | (d === 512 ? IN_LEFT : IN_RIGHT); return keys & 256 ? b | IN_RESET : b;
 }
 const COUNT = 3.5; // seconds of countdown
+const AWAY_MS = 60_000, UPDATE_MS = 180_000; // how long guests wait for a host who is refreshing the page, or who has yet to
+const GONE: string[] = [MSG.hostAway, MSG.lost], NOT_YET: string[] = [...GONE, MSG.noRoom, MSG.unreachable, MSG.blocked];
 
 /** Bots racing behind the menu. */
 class Attract {
@@ -51,17 +57,57 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   let menuId = trackIds()[Math.floor(Math.random() * trackIds().length)], attract: Attract | null = null;
   const menuLooks = Array.from({ length: MAX_PLAYERS }, (_, i) => randomLook(i * 7 + 3)), pose = new Float32Array(10), mine = new Float32Array(10), ground = new Float32Array(7);
 
-  const adopt = (t: Transport, vote = false) => {
-    const s = (session = createSession(t, { name: ui.name, look: ui.look, vote, ratings: ui.ratings })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
-    s.onChange = () => { if (s === session) { judge(s); ui.sync(); } }; replay = null; judged = false;
+  /** online: a room with friends, and for its host the secret and the settings that bring it back after a refresh. */
+  const adopt = (t: Transport, online?: Partial<NonNullable<Stay['host']>>) => {
+    let seated = false; inRoom = !!online;
+    const s = (session = createSession(t, { name: ui.name, look: ui.look, vote: !!online, setup: online?.setup, ratings: ui.ratings })); warmId = ''; jobs.length = 0; watching = -1; looksKey = null; attract = null; beep = 0;
+    const keep = () => { if (online) keepStay({ code: t.code, ...(s instanceof HostSession && online.key ? { host: { key: online.key, setup: s.setup } } : {}) }); };
+    s.onChange = () => {
+      if (s !== session) return; if (s.isHost) keep(); else if (!seated) { if (s.mySlot < 0 || !s.state.players.length) return; seated = true; until = 0; keep(); }
+      judge(s); ui.sync();
+    };
+    replay = null; judged = false;
     s.onEvent = (e) => { if (s === session) onEvent(s, e); };
     s.onEmote = (slot, n) => { if (s === session) ui.emote(slot, n); };
-    s.onClosed = (m) => { if (s === session) { session = null; ui.showError(m); } };
-    ui.showLobby();
+    let told = -1e9; s.onMismatch = () => { if (s !== session || performance.now() - told < 20000) return; told = performance.now(); ui.toast('A friend has a different version of the game. Refresh the page to get the latest: the room stays open.', 9000); };
+    s.onClosed = (m) => { if (s !== session || leaving) return; session = null; if (s.isHost) forget(m); else trouble(t.code, m, seated); };
+    if (online) showInAddress(t.code); if (!s.isHost) return; // guests keep the cover until they have a seat
+    keep(); ui.showLobby();
   };
-  const connect = (p: Promise<Transport>) => {
-    const id = ++attempt; p.then((t) => { if (id !== attempt) t.close(); else adopt(t, true); }, (e) => { if (id === attempt) ui.showError(e instanceof Error ? e.message : 'That did not work. Try again?'); });
+  const reason = (e: unknown) => (e instanceof Error ? e.message : 'That did not work. Try again?');
+  /** Give up on a room. */
+  const forget = (m: string) => { until = 0; dropStay(); unclaim(); ui.showError(m); };
+  const openRoom = (old?: Stay) => {
+    const id = ++attempt; if (!old) unclaim();
+    createTransportHost(old?.host && { code: old.code, key: old.host.key }).then((t) => { if (id !== attempt) return t.close(); if (!old) void claim(t.code); adopt(t, { key: t.key, setup: old?.host?.setup }); }, (e) => { if (id === attempt) ui.showError(reason(e)); });
   };
+  /** Until when guests keep trying to get back into their room; 0 = one try. */
+  let until = 0, leaving = false, inRoom = false;
+  const joinRoom = (code: string) => {
+    const id = ++attempt;
+    createTransportClient(code, until && Math.max(8000, until - performance.now())).then((t) => { if (id !== attempt) t.close(); else adopt(t, {}); }, (e) => { if (id === attempt) trouble(code, reason(e), false); });
+  };
+  /** Turned away or cut off. Often it is only the host refreshing the page for an update: follow, and wait where that helps. */
+  const trouble = (code: string, m: string, seated: boolean) => {
+    const now = performance.now(), later = (ms: number) => { const id = attempt; setTimeout(() => { if (id === attempt) joinRoom(code); }, ms); };
+    if (m === MSG.version) {
+      if (!readStay()?.reloaded && keepStay({ code, reloaded: true })) { showInAddress(code); leaving = true; ui.setConnecting('Getting the latest version'); location.reload(); return; }
+      if (!waitsForUpdate) { waitsForUpdate = true; until = now + UPDATE_MS; }
+      if (now < until) { ui.setConnecting('You and the host have different versions of the game. Waiting for the host to refresh the page'); return later(4000); }
+    } else if (seated && GONE.includes(m)) { until = now + AWAY_MS; waitsForUpdate = false; ui.showMenu(); ui.setConnecting('Lost the host of room ' + code + '. Waiting for them to come back'); return later(700); }
+    else if (now < until && NOT_YET.includes(m)) return later(1500);
+    if (m === MSG.kicked || m === MSG.hostLeft) showInAddress('');
+    waitsForUpdate = false; forget(until && m === MSG.noRoom ? MSG.hostAway : m);
+  };
+  let waitsForUpdate = false;
+  /** After a refresh: back to the room this tab was in, if the address still says so. */
+  const comeBack = async () => {
+    const old = readStay(); if (!old || old.code !== hashCode()) return;
+    const id = ++attempt; ui.setConnecting('Getting you back into room ' + old.code);
+    const runs = !!old.host && (await claim(old.code)); if (id !== attempt) return; if (runs) return openRoom(old);
+    until = performance.now() + AWAY_MS; joinRoom(old.code);
+  };
+  addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', (e) => { if ((e as PageTransitionEvent).persisted) location.reload(); }); // brought back by the back button, but its connections are gone
   /** The race is over: are there shortcuts worth another look? The best comes first, for those who skip the rest. Everybody watches it at their own pace, before their own results. */
   const rec = new Recorder(); let replay: Replay | null = null, reel: Clip[] = [], judged = false;
   const skipsOf = (s: SessionLike) => (s.state as MatchState).skips;
@@ -71,9 +117,10 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   }
   const endReplay = () => { if (!replay) return; replay = null; cam.snap(); fx.clear(); ui.sync(); };
   const nextReplay = () => { const c = replay && reel[reel.indexOf(replay.clip) + 1]; if (!c || !session?.world) return endReplay(); replay = new Replay(c, session.world); cam.snap(); fx.clear(); ui.sync(); };
-  const leave = () => { attempt++; const s = session; session = null; s?.leave(); fx.clear(); cam.snap(); ui.showMenu(); };
+  const quit = () => { attempt++; until = 0; waitsForUpdate = false; dropStay(); unclaim(); };
+  const leave = () => { quit(); if (inRoom) showInAddress(''); const s = session; session = null; s?.leave(); fx.clear(); cam.snap(); ui.showMenu(); };
   const hooks: UIHooks = {
-    playSolo() { attempt++; adopt(createLoopback()); }, host() { connect(createTransportHost()); }, join(code) { connect(createTransportClient(code)); }, cancelConnect() { attempt++; }, leave,
+    playSolo() { quit(); adopt(createLoopback()); }, host() { quit(); openRoom(); }, join(code) { quit(); joinRoom(code); }, cancelConnect() { const s = session; quit(); session = null; s?.leave(); }, leave,
     profile(name, look) { session?.setName(name); session?.setLook(look); },
     settings(s) { sound.setVolume(s.volume); music = s.music; view.setQuality(s.quality); },
     session: () => session, touchInput(b) { const pressed = b & ~touch; touch = b; if (pressed & (IN_LEFT | IN_RIGHT) && session?.world && spectating(session)) cycle(session, pressed & IN_LEFT ? -1 : 1); }, sound(k) { sound.unlock(); sound.ui(k); },
@@ -213,6 +260,6 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const spectating0 = (s: SessionLike) => !s.world || !isActive(s, s.mySlot);
   // keeps a hidden or very slow tab simulating and talking to the others
   startTicker((now) => { if (session && (document.hidden || now - last > 100 || now - lastSim > 24)) step(session, now); });
-  requestAnimationFrame(frame); ui.showMenu();
+  requestAnimationFrame(frame); ui.showMenu(); void comeBack();
   Object.assign(globalThis, { __mr: { view, cam, fx, sound, drama, slow, get session() { return session; }, ui, get attract() { return attract; }, get replay() { return replay; }, rec } }); // handy in the console
 }

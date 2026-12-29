@@ -58,6 +58,7 @@ export class Link {
     pc.addEventListener('connectionstatechange', this.#state);
     pc.addEventListener('iceconnectionstatechange', this.#state);
   }
+  get pc(): RTCPeerConnection { return this.#carrier.pc; }
   get dead(): boolean { return this.#dead; }
   /** For tests: what the browser really gave us. */
   describe(): object {

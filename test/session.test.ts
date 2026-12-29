@@ -9,7 +9,8 @@ import { CATALOG } from '../src/track/tracks/catalog.ts';
 import { TrackBuilder } from '../src/track/builder.ts';
 import { demo } from '../src/track/tracks/demo.ts';
 import { DEFAULT_LOOK, randomLook } from '../src/render/skins.ts';
-import { ClientSession, createSession, isActive, isDouble, matchOf, nextTrackId } from '../src/game/session.ts';
+import { ClientSession, HostSession, createSession, isActive, isDouble, matchOf, nextTrackId } from '../src/game/session.ts';
+import type { Setup } from '../src/game/session.ts';
 import { Ratings } from '../src/game/ratings.ts';
 import * as P from '../src/game/protocol.ts';
 import { createLoopback } from '../src/net/loopback.ts';
@@ -356,4 +357,15 @@ test('ratings reach everybody in the room, and travel on to the next room', () =
   const h = new Party(6), r = new Ratings(); r.rate('demo', 1); (h.host as ClientSession).ratings.merge(c.ratings.missing({}));
   const s = createSession(h.net.connect(30) as Transport, { name: 'New', look: DEFAULT_LOOK, token: 'newcomer1', ratings: r }); h.all.push({ ...h.all[0], s, t: s, closed: '' }); h.run(2000);
   for (const x of [h.host, s]) assert.deepEqual(seen(x), { mean: 3, count: 3 });
+});
+
+test('a host who refreshes the page gets the same lobby back', () => {
+  const open = (setup?: Setup) => new HostSession(new Net(5, 0, 0).host as Transport, { name: 'Host', look: randomLook(1), token: 'token0000', vote: true, setup });
+  const again = (s: HostSession) => open(JSON.parse(JSON.stringify(s.setup)));
+  const a = open(); a.setBots(4); a.setFeel({ steer: 0.8, hop: 0.1, dash: 0 }); a.setRounds(3);
+  const b = again(a); for (const k of ['voting', 'ballot', 'rounds', 'bots', 'steer', 'hop', 'dash', 'knockout'] as const) assert.deepEqual(b.state[k], a.state[k], k);
+  assert.equal(b.state.phase, 'lobby'); assert.equal(b.state.players.length, 4);
+  a.setVoting(false); a.setPlaylist(trackIds().slice(2, 6)); const c = again(a); assert.equal(c.state.voting, false); assert.deepEqual(c.state.playlist, a.state.playlist); assert.equal(c.state.rounds, 4); assert.equal(c.state.trackId, a.state.trackId);
+  a.setBots(10); a.setKnockout(true); const d = again(a); assert.equal(d.state.knockout, true); assert.deepEqual(d.state.playlist, a.state.playlist); assert.equal(d.state.rounds, a.state.rounds);
+  const junk = open({ voting: 3, rounds: 'x', hand: [1, 'nope'], ballot: 'a', bots: NaN, steer: 9, banned: 4 } as unknown as Setup); assert.equal(junk.state.voting, true); assert.equal(junk.state.ballot.length, P.BALLOT);
 });

@@ -11,7 +11,7 @@ export const MAX_RELIABLE = 60_000;
 export const MAX_UNRELIABLE = 16_000;
 
 /** Why a connection ended, as sent in K_BYE. Peers only ever send the number, never text to display. */
-export const BYE_LEFT = 0, BYE_FULL = 1, BYE_KICKED = 2, BYE_VERSION = 3;
+export const BYE_LEFT = 0, BYE_FULL = 1, BYE_KICKED = 2, BYE_VERSION = 3, BYE_AWAY = 4; // away: the host's page closed or is being refreshed
 
 export const TOKEN_LEN = 16;
 
