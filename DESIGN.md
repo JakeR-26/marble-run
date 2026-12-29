@@ -65,6 +65,13 @@ Game title: MARBLE RUN.
 ## Ready
 `HostSession.gather`: with at least two people in the lobby, the match starts `READY_TIME` after the last of them, host included, said so. The host can also start at once, so that nobody who has wandered off holds up the rest. Ready is cleared by every start.
 
+## Keys and controllers
+- `src/ui/controls.ts`: the actions, what each is on by default, the player's own choice (browser storage, two places per action for keys and two for a controller) and the names shown for them. Nothing else may name a key: hints ask `Controls.tag()`, which answers for whatever was used last. A new action goes in `ACTIONS`, `DEFAULTS` and `NAMES` in `binds.ts`; older saved settings get its usual key if that is free.
+- `combine()` merges keyboard, controller and touch into the input byte, with one of them steering at a time. A stick steers in eighths like the one on phones.
+- `src/ui/gamepad.ts` reads controllers once a frame, and only once one has been seen. A button held while the screen changes does nothing until it is pressed again. An axis counts only after it has been at rest, because some devices have one stuck at the end.
+- Menus with a controller: `src/ui/navigate.ts` moves the focus to what lies in that direction, so a new screen works by itself as long as it is made of buttons and inputs. d-pad or left stick, A, B, bumpers for tabs, Start for the settings; these are fixed, so that nobody can lock themselves out. Text boxes open `src/ui/typing.ts`.
+- While the shouts are up (View), the d-pad and the four round buttons pick one, for four seconds; the stick still steers.
+
 ## Touch controls
 `src/ui/joystick.ts`: the stick appears under the thumb in the lower left of the screen. Inputs stay one byte: the top three bits (`IN_EASE`) hold back part of the steering in eighths, so keys and bots, which leave them at 0, always steer fully. Down slows, up is the boost after a fall, hop is a separate button.
 

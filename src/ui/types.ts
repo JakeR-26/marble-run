@@ -1,5 +1,6 @@
 import type { MarbleLook, SessionLike, SimEvent } from '../types.ts';
 import type { Ratings } from '../game/ratings.ts';
+import type { Controls } from './controls.ts';
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 /** Persisted by the UI in localStorage; the app only applies them. */
@@ -60,6 +61,8 @@ export interface UI {
   readonly settings: Readonly<Settings>;
   /** Everybody's stars for the tracks, kept in localStorage, for createSession(). */
   readonly ratings: Ratings;
+  /** Which key and which controller button does what. */
+  readonly controls: Controls;
 
   showMenu(): void;
   /** Cover with a spinner and a cancel button; null removes it. host()/join() show it on their own. */
@@ -73,6 +76,8 @@ export interface UI {
   /** Convenience: refresh() and move to the screen that session().state.phase asks for. */
   sync(): void;
 
+  /** Every animation frame, on any screen: reads the controllers, works the menus with them, and gives the raw bits for the marble (see combine()). */
+  poll(now: number): number;
   /** Every animation frame while racing. Cheap: touches the DOM only when a value changed. */
   frame(d: HudData): void;
   /** Overrides the built-in countdown (which follows d.time): 3, 2, 1, 0 = GO, null = hide. Normally not needed. */

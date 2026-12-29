@@ -14,6 +14,9 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .layer{position:absolute;inset:0;isolation:isolate;pointer-events:none}
 .screen{position:absolute;inset:0;pointer-events:auto}
 
+/* with a controller the ring always shows, also on what a script put the focus on */
+.mr.gp :focus{outline:.25rem solid var(--foc);outline-offset:.19rem}.mr.gp .sw input:focus+i{outline:.25rem solid #fff;outline-offset:.19rem}.mr.grab .grip:focus{background:var(--yel)}
+
 /* moulded buttons: flat face, darker side wall, travel when pressed */
 .mr .btn{--c:var(--yel);--d:var(--yeld);position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:3.25rem;padding:.35rem 1.4rem .3rem;border-radius:.8rem;background:var(--c);box-shadow:0 .4rem 0 var(--d);margin-bottom:.4rem;color:var(--ink);font:400 1.2rem/1 MRDisplay,"Arial Black",sans-serif;white-space:nowrap}
 .mr .btn.big{min-height:4.25rem;font-size:1.65rem;border-radius:1rem;box-shadow:0 .55rem 0 var(--d);margin-bottom:.55rem}
@@ -169,6 +172,7 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .mr kbd{display:inline-block;min-width:1.9rem;padding:.2rem .4rem;border-radius:.4rem;background:var(--ink);color:#fff;font:400 1.1rem/1.2 MRDisplay,sans-serif;text-align:center;margin-right:.2rem}
 .boost.off{padding-bottom:.6rem;width:auto;margin:0;transform:translateX(-50%);white-space:nowrap}.boost.off kbd{margin:0}.boost.off:has(~.keys:not([hidden])){bottom:4.6rem}
 .keys{left:50%;bottom:1.2rem;width:max-content;transform:translateX(-50%);display:flex;gap:1.4rem;background:#fff;border-radius:.8rem;padding:.55rem 1rem}
+.keys.long{gap:.9rem;font-size:.88rem;padding-inline:.8rem}.mr .keys.long kbd{font-size:.95rem;min-width:1.6rem}
 .warn{left:50%;top:5rem;width:max-content;transform:translateX(-50%);background:var(--red);color:#fff;border-radius:.6rem;padding:.5rem .9rem}
 .shouts{left:1.2rem;bottom:1.2rem;display:flex;flex-direction:column;gap:.45rem;align-items:flex-start}
 .shouts>div{display:flex;align-items:center;gap:.6rem;background:#fff;border-radius:1.6rem;padding:.25rem 1.1rem .25rem .25rem}
@@ -239,8 +243,15 @@ html{font-size:clamp(10px,min(1.25vw,2.2222vh),27px)}
 .toasts div{background:var(--ink);color:#fff;border-radius:.7rem;padding:.7rem 1.2rem;max-width:min(34rem,92vw);overflow-wrap:anywhere}
 
 .mr[data-s=lobby] .toasts{top:auto;bottom:6.5rem}
+/* keys and buttons */
+.mr .seg.two{grid-template-columns:1fr 1fr}.box.controls{width:44rem;display:flex;flex-direction:column;overflow:hidden}.controls .how{margin:.7rem 0 .5rem;min-height:2.6em}.controls .acts .btn.big{min-height:3.4rem;font-size:1.2rem}.controls>*{flex:none}
+.mr .binds{flex:1 1 auto;min-height:0;overflow-y:auto;padding:.35rem;margin:0 -.35rem;scrollbar-width:thin;scrollbar-color:#fff var(--red)}.binds li{display:grid;grid-template-columns:minmax(0,1fr) 12.5rem 12.5rem;gap:.5rem;align-items:center;margin-bottom:.4rem}
+.mr .bind{min-height:2.75rem;padding:.2rem .5rem;border-radius:.6rem;background:#fff;color:var(--ink);font-size:1rem;line-height:1.1;box-shadow:inset 0 -.2rem 0 #c3cee3}.mr .bind.unset{background:var(--redd);color:#fff;box-shadow:none}.mr .bind.on{background:var(--yel);box-shadow:none}
+.box.typing{width:40rem;text-align:center}.typed{display:block;background:#fff;color:var(--ink);border-radius:.7rem;padding:.5rem 1rem;margin:.6rem 0 .9rem;font:400 1.7rem/1.2 MRDisplay,sans-serif;white-space:pre}.letters{display:grid;grid-template-columns:repeat(10,1fr);gap:.4rem}.mr .letters button{min-height:2.75rem;border-radius:.6rem;background:var(--redd);font:400 1.2rem MRDisplay,sans-serif}.mr .letters .wide{grid-column:span 3}
+
 /* phones, upright */
 @media (max-width:760px){html{font-size:16px}
+.binds li{grid-template-columns:1fr 1fr}.binds li span{grid-column:span 2}
 .menu{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;align-content:stretch;gap:0}
 .menu .field{inset:auto 0 0 0;width:auto;height:24.5rem;clip-path:polygon(0 1.6rem,100% 0,100% 100%,0 100%)}
 .logo{width:min(94vw,calc((100vh - 26rem)*1.35),26rem);margin:.6rem auto 0;grid-row:1}

@@ -1,6 +1,6 @@
 import { buildAway } from './mesher.ts'; // first: see there
 import type { MarbleLook, SessionLike, SimEvent, Track, Transport } from '../types.ts';
-import { IN_BOOST, IN_BRAKE, IN_DASH, IN_HOP, IN_LEFT, IN_RESET, IN_RIGHT, MARBLE_R, MAX_PLAYERS, START, STATUS } from '../types.ts';
+import { IN_LEFT, IN_RIGHT, MARBLE_R, MAX_PLAYERS, START, STATUS } from '../types.ts';
 import { World, F, STRIDE } from '../sim/world.ts';
 import { botInput } from '../sim/bot.ts';
 import { surfaceBelow } from '../track/query.ts';
@@ -13,6 +13,7 @@ import { Sound } from '../audio/sound.ts';
 import { createLoopback, createTransportClient, createTransportHost } from '../net/index.ts';
 import { createUI } from '../ui/index.ts';
 import type { UIHooks } from '../ui/index.ts';
+import { combine } from '../ui/controls.ts';
 import { hashCode } from '../ui/menu.ts';
 import { MSG } from '../net/messages.ts';
 import { cleanName } from '../ui/store.ts';
@@ -30,12 +31,6 @@ import type { Stay } from './room.ts';
 import { Recorder, Replay } from './replay.ts';
 import type { Clip } from './replay.ts';
 
-const KEYS: Record<string, number> = { KeyW: IN_BOOST, ArrowUp: IN_BOOST, KeyS: IN_BRAKE, ArrowDown: IN_BRAKE, KeyA: IN_LEFT, ArrowLeft: IN_LEFT, KeyD: IN_RIGHT, ArrowRight: IN_RIGHT, Space: IN_HOP, KeyR: 256, KeyQ: 512, KeyE: 1024 }; // 256: reset, 512 and 1024: dash left and right, see pressed()
-/** Input bits for the keys held down. Opposites cancel out, since both at once means something else in the simulation; a dash key brings its own direction. */
-export function pressed(keys: number): number {
-  let b = keys & 255; if ((b & IN_RESET) === IN_RESET) b &= ~IN_RESET; if ((b & IN_DASH) === IN_DASH) b &= ~IN_DASH;
-  const d = keys & 1536; if (d === 512 || d === 1024) b = (b & ~IN_RESET) | IN_DASH | (d === 512 ? IN_LEFT : IN_RIGHT); return keys & 256 ? b | IN_RESET : b;
-}
 const COUNT = 3.5; // seconds of countdown
 const AWAY_MS = 60_000, UPDATE_MS = 180_000; // how long guests wait for a host who is refreshing the page, or who has yet to
 const GONE: string[] = [MSG.hostAway, MSG.lost], NOT_YET: string[] = [...GONE, MSG.noRoom, MSG.unreachable, MSG.blocked];
@@ -53,7 +48,7 @@ class Attract {
 
 export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   const view = new View(canvas), cam = new ChaseCam(), fx = new Fx(600), sound = new Sound();
-  let session: SessionLike | null = null, attempt = 0, keys = 0, touch = 0, watching = -1, looksKey: unknown = null, shown: World | null = null;
+  let session: SessionLike | null = null, attempt = 0, touch = 0, pad = 0, watching = -1, looksKey: unknown = null, shown: World | null = null;
   let menuId = trackIds()[Math.floor(Math.random() * trackIds().length)], attract: Attract | null = null;
   const menuLooks = Array.from({ length: MAX_PLAYERS }, (_, i) => randomLook(i * 7 + 3)), pose = new Float32Array(10), mine = new Float32Array(10), ground = new Float32Array(7);
 
@@ -123,7 +118,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
     playSolo() { quit(); adopt(createLoopback()); }, host() { quit(); openRoom(); }, join(code) { quit(); joinRoom(code); }, cancelConnect() { const s = session; quit(); session = null; s?.leave(); }, leave,
     profile(name, look) { session?.setName(name); session?.setLook(look); },
     settings(s) { sound.setVolume(s.volume); music = s.music; view.setQuality(s.quality); },
-    session: () => session, touchInput(b) { const pressed = b & ~touch; touch = b; if (pressed & (IN_LEFT | IN_RIGHT) && session?.world && spectating(session)) cycle(session, pressed & IN_LEFT ? -1 : 1); }, sound(k) { sound.unlock(); sound.ui(k); },
+    session: () => session, touchInput(b) { const fresh = b & ~touch; touch = b; look(fresh); }, sound(k) { sound.unlock(); sound.ui(k); },
     replay: () => (replay && session ? { ...replay.clip.cut, nr: reel.indexOf(replay.clip) + 1, of: reel.length } : null), skipReplay: endReplay, nextReplay,
   };
   let music = false;
@@ -153,12 +148,14 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
     for (let i = 0; i < MAX_PLAYERS; i++) looks[i] = DEFAULT_LOOK; for (const p of s.state.players) looks[p.slot] = p.look; view.setLooks(looks.slice());
   }
 
+  const held = new Set<string>(); // keys, by their codes
+  const look = (bits: number) => { if (bits & (IN_LEFT | IN_RIGHT) && session?.world && spectating(session)) cycle(session, bits & IN_LEFT ? -1 : 1); };
   addEventListener('keydown', (e: KeyboardEvent) => {
-    sound.unlock(); const b = KEYS[e.code]; if (!b || e.ctrlKey || e.metaKey || e.altKey || ui.capturing) return; e.preventDefault(); keys |= b;
-    if (!e.repeat && session?.world && (b === IN_LEFT || b === IN_RIGHT) && spectating(session)) cycle(session, b === IN_LEFT ? -1 : 1);
+    sound.unlock(); if (!ui.controls.action(e.code) || e.ctrlKey || e.metaKey || e.altKey || ui.capturing) return; e.preventDefault(); held.add(e.code);
+    if (!e.repeat) look(ui.controls.keyBits([e.code]));
   });
-  addEventListener('keyup', (e: KeyboardEvent) => { const b = KEYS[e.code]; if (b) keys &= ~b; });
-  addEventListener('blur', () => { keys = 0; }); addEventListener('pointerdown', () => sound.unlock());
+  addEventListener('keyup', (e: KeyboardEvent) => { held.delete(e.code); });
+  addEventListener('blur', () => { held.clear(); }); addEventListener('pointerdown', () => sound.unlock());
 
   const done = (w: World, i: number) => w.s[i * STRIDE + F.STATUS] === STATUS.FINISHED;
   const spectating = (s: SessionLike) => !isActive(s, s.mySlot) || (done(s.world!, s.mySlot) && s.raceTime() > s.world!.s[s.mySlot * STRIDE + F.FINISH] / 120 + 3);
@@ -215,6 +212,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   function frame(now: number) {
     requestAnimationFrame(frame);
     const t0 = performance.now(), gap = now - last, dt = (frameDt = Math.min(0.1, gap / 1000)); last = now; if (document.hidden) return;
+    const was = pad; pad = ui.poll(now); if (pad & ~was) look(pad & ~was);
     const s = session; if (s) step(s, now); if (session !== s) return;
     sound.update(dt);
     const w = s?.world ?? null, t = s?.track ?? null;
@@ -256,7 +254,7 @@ export function startApp(canvas: HTMLCanvasElement, root: HTMLElement) {
   }
   let star = 0, beep = 0; const order: number[] = []; const seen = new Uint8Array(MAX_PLAYERS), spots = new Float32Array(MAX_PLAYERS * 3);
   const hud: RaceView = { time: 0, fps: 60, watching: 0, drama, calls, vp: cam.viewProj, seen, spots, tow: 0 };
-  function step(s: SessionLike, now: number) { lastSim = now; s.setInput(ui.capturing || spectating0(s) ? 0 : pressed(keys) | touch); s.update(now); }
+  function step(s: SessionLike, now: number) { lastSim = now; s.setInput(ui.capturing || spectating0(s) ? 0 : combine(ui.controls.keyBits(held), document.hidden ? 0 : pad, touch)); s.update(now); }
   const spectating0 = (s: SessionLike) => !s.world || !isActive(s, s.mySlot);
   // keeps a hidden or very slow tab simulating and talking to the others
   startTicker((now) => { if (session && (document.hidden || now - last > 100 || now - lastSim > 24)) step(session, now); });
