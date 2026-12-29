@@ -1,5 +1,6 @@
 import type { MarbleLook } from '../types.ts';
 import { Ratings } from '../game/ratings.ts';
+import { Controls } from './controls.ts';
 import type { Settings } from './types.ts';
 import { FINISHES, HATS, PATTERNS, TRAILS, randomLook, sanitizeLook } from '../render/skins.ts';
 import type { Item } from '../render/skins.ts';
@@ -24,6 +25,7 @@ export function loadSettings(): Settings {
 }
 export const saveSettings = (s: Settings) => put('settings', s);
 
+export const openControls = () => new Controls({ load: () => get('controls'), save: (v) => put('controls', v) });
 export const openRatings = () => new Ratings({ load: () => get('ratings'), save: (v) => put('ratings', v) });
 
 /** ---- Points to spend, and what they have bought. Kept in this browser like the rest; nothing is enforced online, it is only for fun. ---- */
