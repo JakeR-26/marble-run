@@ -68,6 +68,8 @@ Game title: MARBLE RUN.
 ## Touch controls
 `src/ui/joystick.ts`: the stick appears under the thumb in the lower left of the screen. Inputs stay one byte: the top three bits (`IN_EASE`) hold back part of the steering in eighths, so keys and bots, which leave them at 0, always steer fully. Down slows, up is the boost after a fall, hop is a separate button.
 
+The page never zooms (`src/ui/nozoom.ts`, plus the viewport tag and `touch-action` in `src/index.html`). `maximum-scale=1` also stops iPhones zooming in on a text box when it is tapped, which nobody could pinch back out of.
+
 ## Falling and resetting
 - `F.LOST` counts the time off the track. Any track touched ends it, however far ahead. The land is solid too (`World.land()`, from `groundHeight`), so a marble may roll down a hillside onto a lower stretch.
 - What puts a marble back: the reset key (`IN_RESET`, which is left and right at once, so the UI must never send both as steering), three seconds at rest, or `killY`. Quick resets do not raise `F.TRY`, otherwise tapping the key would carry a marble forward. Bots press reset themselves once `World.hopeless()`.
